@@ -85,6 +85,11 @@ def _register_fonts(fonts_dir: Path = FONTS_DIR) -> dict:
 
 FONTS = _register_fonts()
 
+
+def footer_text(t: dict) -> str:
+    """Pie de cada página: marca y enlace, sin el aviso de borrador (lo muestra la app)."""
+    return t["pdf_footer"].format(brand=f"<b>Postmortem.ai</b> ({REPO_URL})")
+
 PAGE_WIDTH = A4[0] - 4 * cm  # ~17cm
 
 
@@ -528,8 +533,8 @@ def generate_pdf(postmortem: dict, created_at: str | None = None, timezone_name:
         heading_style, cell_style, cell_lbl, t,
     )
 
-    # ── Pie en cada página: aviso, enlace y número de página ─────────
-    footer = Paragraph(t["footer"].format(brand=f"<b>Postmortem.ai</b> ({REPO_URL})"), small_style)
+    # ── Pie en cada página: marca, enlace y número de página ─────────
+    footer = Paragraph(footer_text(t), small_style)
 
     def draw_footer(canvas, document):
         canvas.saveState()

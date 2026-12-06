@@ -70,6 +70,7 @@ LABELS = {
             "resource_utilization": "Recursos",
         },
         "footer": "Generado con {brand}. Borrador generado por IA: verifica cada punto contra los logs.",
+        "pdf_footer": "Generado con {brand}.",
     },
     "en": {
         "severity": {"P0": "Critical", "P1": "High", "P2": "Medium", "P3": "Low", "P4": "Info"},
@@ -130,6 +131,7 @@ LABELS = {
             "resource_utilization": "Resources",
         },
         "footer": "Generated with {brand}. AI-generated draft: check every point against the logs.",
+        "pdf_footer": "Generated with {brand}.",
     },
 }
 
