@@ -229,5 +229,16 @@
     "quotes": "Citas",
     "events": "Eventos de la línea de tiempo",
     "actions": "Acciones"
+  },
+  "reduction": {
+    "title": "El modelo no vio el log entero",
+    "body": "El log tiene {{original}} líneas y no cabe en el límite del modelo, así que recibió {{sent}} líneas seleccionadas.",
+    "collapsed_one": "Se resumió {{count}} línea repetida.",
+    "collapsed_other": "Se resumieron {{count}} líneas repetidas.",
+    "omitted_one": "Se omitió {{count}} línea sin errores ni avisos.",
+    "omitted_other": "Se omitieron {{count}} líneas sin errores ni avisos.",
+    "signalAll_one": "La única línea con WARN o ERROR llegó al modelo.",
+    "signalAll_other": "Las {{count}} líneas con WARN o ERROR llegaron al modelo.",
+    "signalPartial": "Solo {{sent}} de {{total}} líneas con WARN o ERROR llegaron al modelo: revisa el log si falta algo en el análisis."
   }
 }

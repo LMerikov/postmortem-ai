@@ -6,7 +6,7 @@ import json
 import logging
 from config import Config
 from prompts.analyze import ANALYZE_USER_PROMPT, build_system_prompt
-from services.log_parser import preprocess
+from services.log_parser import DEFAULT_MAX_CHARS, preprocess
 from services.providers.factory import ProviderFactory
 
 logger = logging.getLogger(__name__)
@@ -50,18 +50,44 @@ def _call_llm(system: str, user: str, max_tokens: int = 4096) -> dict:
     raise ValueError(f"All LLM providers failed: {' | '.join(errors)}")
 
 
+def _log_char_budget(system: str) -> int:
+    """Caracteres de log que caben en el plan del proveedor principal, con el prompt incluido."""
+    try:
+        provider = ProviderFactory.get_primary_provider()
+        limit = provider.user_char_budget(system) if hasattr(provider, "user_char_budget") else None
+    except Exception:  # sin proveedor configurado: se usa el tope por defecto
+        limit = None
+    if limit is None:
+        return DEFAULT_MAX_CHARS
+    overhead = len(ANALYZE_USER_PROMPT.format(user_input=""))
+    return max(min(DEFAULT_MAX_CHARS, limit - overhead), 1000)
+
+
+def _prepare(content: str, language: str) -> tuple[str, str, dict | None]:
+    """(prompt del sistema, prompt del usuario, resumen del recorte del log o None)."""
+    system_prompt = build_system_prompt(language)
+    parsed = preprocess(content, _log_char_budget(system_prompt))
+    return system_prompt, ANALYZE_USER_PROMPT.format(user_input=parsed["content"]), parsed["reduction"]
+
+
+def _with_reduction(postmortem, reduction):
+    """Añade `_input_reduction` para que la interfaz avise de que el modelo no vio el log entero."""
+    if reduction and isinstance(postmortem, dict):
+        return {**postmortem, "_input_reduction": reduction}
+    return postmortem
+
+
 def analyze_logs(content: str, language: str = "es") -> dict:
     """Analyze logs and return postmortem dict in `language` ("es"/"en"). Uses multi-provider (Phase 3)."""
-    parsed = preprocess(content)
-    user_prompt = ANALYZE_USER_PROMPT.format(user_input=parsed["content"])
-    raw = _call_llm(build_system_prompt(language), user_prompt)
+    system_prompt, user_prompt, reduction = _prepare(content, language)
+    raw = _call_llm(system_prompt, user_prompt)
     if isinstance(raw, str):
         clean = raw.strip()
         if clean.startswith("```"):
             clean = re.sub(MARKDOWN_CODE_BLOCK_START, "", clean)
             clean = re.sub(MARKDOWN_CODE_BLOCK_END, "", clean)
-        return json.loads(clean)
-    return raw
+        raw = json.loads(clean)
+    return _with_reduction(raw, reduction)
 
 
 def analyze_logs_stream(content: str, language: str = "es"):
@@ -69,9 +95,7 @@ def analyze_logs_stream(content: str, language: str = "es"):
     Generator que streamea desde Groq (primario, ~500 tok/s).
     Si Groq falla → fallback a Anthropic.
     """
-    parsed = preprocess(content)
-    user_prompt = ANALYZE_USER_PROMPT.format(user_input=parsed["content"])
-    system_prompt = build_system_prompt(language)
+    system_prompt, user_prompt, reduction = _prepare(content, language)
 
     provider = ProviderFactory.get_primary_provider()
     accumulated = ""
@@ -114,7 +138,7 @@ def analyze_logs_stream(content: str, language: str = "es"):
         clean = re.sub(MARKDOWN_CODE_BLOCK_START, "", clean)
         clean = re.sub(MARKDOWN_CODE_BLOCK_END, "", clean)
     try:
-        postmortem = json.loads(clean)
+        postmortem = _with_reduction(json.loads(clean), reduction)
         yield json.dumps({"status": "complete", "postmortem": postmortem})
     except json.JSONDecodeError as e:
         yield json.dumps({"status": "error", "message": f"JSON parse error: {str(e)}"})
