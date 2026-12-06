@@ -11,7 +11,12 @@ comprueba de forma determinista lo que se puede comprobar:
 
 Lo que no pasa se quita y queda anotado en `_verification`, para que la interfaz lo muestre.
 Las versiones y horas del resumen, el título y el resto de la causa raíz no se pueden quitar
-sin reescribir el texto: solo se anotan en `unverified_mentions`.
+sin reescribir el texto: solo se anotan en `unverified_mentions`. Lo mismo con las cifras de
+impact.users_affected e impact.revenue_impact que no están en el log (salvo 0 y la suma o
+resta de dos cifras que sí están, como "214 + 1,284 = 1,498"). Una cifra cuenta como
+respaldada si aparece en cualquier parte del log: en logs largos, las cifras pequeñas
+(30, 60) suelen aparecer en otras líneas, así que esta comprobación solo detecta las que no
+están en ninguna.
 
 Si se quitó algo, la confianza declarada por el modelo se limita (50 %, o 30 % si no queda
 ninguna cita comprobada).
@@ -19,7 +24,7 @@ ninguna cita comprobada).
 import re
 import unicodedata
 
-VERSION = 1
+VERSION = 2
 
 TEXT = {
     "es": {
@@ -40,6 +45,10 @@ _CLOCK = re.compile(r"(?<![\d:])(\d{1,2}):(\d{2})(?::\d{2})?(?![\d])")
 _VERSION_TOKEN = re.compile(r"(?<![\w.])v?+\d++(?:\.\d++){1,3}+(?!\w)(?!\.\d)")
 # Fechas y horas: se comparan como un solo token para aceptar "2026-01-01T10:05:00Z"
 # frente a "2026-01-01 10:05:00" en el log.
+# Cifras: enteros, decimales y miles con separador ("4,812", "4.812", "99.7").
+_NUMBER = re.compile(r"\d++(?:[.,]\d++)*+")
+_THOUSANDS = re.compile(r"\d{1,3}(?:([.,])\d{3})(?:\1\d{3})*")
+_IMPACT_FIELDS = ("users_affected", "revenue_impact")
 _TIMESTAMP = re.compile(
     r"\d{4}-\d{2}-\d{2}(?:[t ]\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?(?:z|[+-]\d{2}:?\d{2})?)?"
     r"|\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?(?:z)?"
@@ -117,6 +126,19 @@ def _tokens(text: str) -> list:
     return tokens
 
 
+def _number_values(raw: str) -> set:
+    """Valores posibles de una cifra escrita: "4,812" puede ser 4812 o 4.812; "99,7" es 99.7."""
+    values = set()
+    if _THOUSANDS.fullmatch(raw):
+        values.add(str(int(re.sub(r"[.,]", "", raw))))
+    decimal = raw.replace(",", ".")
+    if decimal.count(".") <= 1:
+        whole, _, fraction = decimal.partition(".")
+        fraction = fraction.rstrip("0")
+        values.add(f"{int(whole)}.{fraction}" if fraction else str(int(whole)))
+    return values
+
+
 class Source:
     """El log normalizado una sola vez: texto entero, sin marcas de tiempo y por líneas en palabras."""
 
@@ -124,6 +146,7 @@ class Source:
         self.norm = _normalize(text)
         self.no_ts = _without_timestamps(self.norm)
         self.clocks = _clocks(text)
+        self.numbers = set().union(*(_number_values(n) for n in _NUMBER.findall(str(text))))
         self.lines = [words for words in (set(_tokens(line)) for line in str(text).splitlines()) if words]
 
     def has_line_with(self, tokens: list) -> bool:
@@ -282,14 +305,33 @@ def _check_actions(actions, source: Source, text: dict):
     return kept or ([text["no_actions"]] if removed else []), removed
 
 
+def _unsupported_figures(text: str, source: Source) -> list:
+    """Cifras del texto que no están en el log. Se aceptan 0 y la suma o resta de dos cifras
+    del mismo texto que sí están (un total o una diferencia calculados por el modelo)."""
+    text = _CLOCK.sub(" ", _TIMESTAMP.sub(" ", str(text).lower()))
+    figures = [(raw, _number_values(raw)) for raw in _NUMBER.findall(text)]
+    supported = [float(v) for _, values in figures for v in values & source.numbers]
+    derived = {a + b for a in supported for b in supported} | {abs(a - b) for a in supported for b in supported}
+    missing = []
+    for raw, values in figures:
+        if values & source.numbers or any(float(v) == 0 or float(v) in derived for v in values):
+            continue
+        missing.append(raw)
+    return missing
+
+
 def _mentions(result: dict, source: Source) -> list:
-    """Versiones y horas del título, el resumen y la causa raíz que no están en el log."""
-    found = []
-    for field in ("title", "summary", "root_cause"):
-        for token in _unsupported_mentions(result.get(field, ""), source):
-            if token not in found:
-                found.append(token)
-    return found
+    """Versiones y horas del título, el resumen y la causa raíz, y cifras del impacto, que no
+    están en el log."""
+    impact = result.get("impact") if isinstance(result.get("impact"), dict) else {}
+    tokens = [token for field in ("title", "summary", "root_cause")
+              for token in _unsupported_mentions(result.get(field, ""), source)]
+    for field in _IMPACT_FIELDS:
+        # En el impacto no hay versiones: "4.812" son 4812 usuarios, no una versión.
+        value = impact.get(field) or ""
+        tokens += [c for c in sorted(_clocks(value)) if c not in source.clocks]
+        tokens += _unsupported_figures(value, source)
+    return list(dict.fromkeys(tokens))
 
 
 def verify_postmortem(postmortem: dict, source_text: str, language: str = "es") -> dict:

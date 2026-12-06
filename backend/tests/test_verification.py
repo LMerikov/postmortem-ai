@@ -341,3 +341,51 @@ def test_summary_of_a_real_line_with_a_changed_number_is_removed():
     root_cause = "EVIDENCIA: [2026-09-22 10:01:00 WARN queue depth=999 processed_per_min=16]. CONCLUSIÓN: y."
     result = verify_postmortem({"root_cause": root_cause}, QUEUE_LOG, "es")
     assert result["_verification"]["removed_count"] == 1
+
+
+# --- Impact figures ---------------------------------------------------------------------
+
+@pytest.mark.parametrize("figure,log", [
+    ("4,812", "SSL handshake failed for 4,812 clients in last 60s"),
+    ("4812 clients", "SSL handshake failed for 4,812 clients in last 60s"),
+    ("4.812 clientes", "SSL handshake failed for 4,812 clients in last 60s"),
+    ("2 usuarios (dos solicitudes POST /api/checkout fallidas)", "user 1 failed\nuser 2 failed"),
+    ("0 (solo un pedido sintético)", "order fixture-001 created"),
+    ("1 synthetic order (fixture-001)", "order fixture-001 created"),
+    ("214 + 1,284 pedidos perdidos (total 1,498)", "214 users pending\n1,284 orders lost"),
+    ("Not identified", "anything"),
+    ("users between 10:05 and 10:20", "10:05 ERROR x\n10:20 INFO recovered"),
+])
+def test_impact_figures_found_in_the_log_are_not_reported(figure, log):
+    result = verify_postmortem({"impact": {"users_affected": figure}}, log, "en")
+    assert result["_verification"]["unverified_mentions"] == []
+
+
+@pytest.mark.parametrize("figure,log,reported", [
+    # Seen live: 37% and 60s are in the log, "~80 requests per minute" and 30 users are not.
+    ("Approximately 30 users (37% of ~80 requests per minute during the 60-second window)",
+     "checkout failure rate 37% over last 60s", ["30", "80"]),
+    # Captured answer to a free-text description: the count of 45 was invented.
+    ("aproximadamente 45 usuarios (conteo de tickets en logs)",
+     "Since this morning's deploy the invoice emails arrive hours late", ["45"]),
+    ("$12,000 in lost orders", "1,284 orders lost", ["12,000"]),
+    ("users between 10:05 and 10:30", "10:05 ERROR x", ["10:30"]),
+])
+def test_impact_figures_not_in_the_log_are_reported(figure, log, reported):
+    result = verify_postmortem({"impact": {"users_affected": figure}}, log, "en")
+    assert result["_verification"]["unverified_mentions"] == reported
+
+
+def test_impact_figures_are_reported_not_removed():
+    impact = {"users_affected": "about 45 users", "revenue_impact": "$900", "duration": "3 minutes"}
+    result = verify_postmortem({"impact": dict(impact), "confidence_level": "80%"}, "deploy failed", "en")
+    assert result["impact"] == impact
+    assert result["confidence_level"] == "80%"
+    assert result["_verification"]["removed_count"] == 0
+    assert result["_verification"]["unverified_mentions"] == ["45", "900"]
+
+
+def test_missing_or_odd_impact_is_ignored():
+    for impact in (None, "n/a", {"users_affected": None}, {"users_affected": 12}):
+        result = verify_postmortem({"impact": impact}, "12 users failed", "en")
+        assert result["_verification"]["unverified_mentions"] == []
