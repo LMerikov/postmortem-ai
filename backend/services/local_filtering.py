@@ -16,22 +16,36 @@ class LocalFilter:
         'timestamps_precise': r'\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}\.\d+',  # milisegundos
     }
 
-    NOISE_LEVELS = ['[INFO]', '[DEBUG]', '[TRACE]', ' INFO ', ' DEBUG ', ' TRACE ',
-                    'INFO:', 'DEBUG:', 'TRACE:']
+    # Nivel de ruido escrito como en texto plano: [INFO], INFO: o INFO como palabra suelta
+    # (separada por espacios, tabuladores o al principio o final de la línea).
+    NOISE_LEVEL = re.compile(r'\[(?:INFO|DEBUG|TRACE)\]|(?<!\S)(?:INFO|DEBUG|TRACE)(?!\S)|\b(?:INFO|DEBUG|TRACE):')
 
     # Niveles que hay que conservar. Si uno aparece antes que el nivel de ruido,
     # el nivel de la línea es este y el "INFO" de después es parte del mensaje.
     SIGNAL_LEVEL = re.compile(r'\b(?:ERROR|WARN|WARNING|FATAL|CRITICAL)\b')
 
+    # Nivel en un campo de logs estructurados. Cuando existe, es el nivel de la línea, diga lo
+    # que diga el mensaje. Primero la clave JSON entre comillas ("level":"info",
+    # "severity":"INFO"), que no se confunde con un "level=..." escrito dentro del mensaje;
+    # si no hay, logfmt (level=debug).
+    _LEVEL_KEYS = r'(?:level|lvl|severity|log\.level|loglevel)'
+    JSON_LEVEL = re.compile(r'"' + _LEVEL_KEYS + r'"\s*:\s*"([a-z]+)"', re.IGNORECASE)
+    LOGFMT_LEVEL = re.compile(r'(?<![\w.-])' + _LEVEL_KEYS + r'="?([a-z]+)\b', re.IGNORECASE)
+    NOISE_NAMES = frozenset({'info', 'debug', 'trace'})
+
     @classmethod
     def is_noise_line(cls, line: str) -> bool:
-        """True si el primer nivel que aparece en la línea es INFO, DEBUG o TRACE."""
-        positions = [line.find(lvl) for lvl in cls.NOISE_LEVELS]
-        noise_at = min((p for p in positions if p >= 0), default=-1)
-        if noise_at < 0:
+        """True si el nivel de la línea es INFO, DEBUG o TRACE.
+
+        En logs estructurados manda el campo de nivel. En texto plano, el primer nivel que aparece."""
+        structured = cls.JSON_LEVEL.search(line) or cls.LOGFMT_LEVEL.search(line)
+        if structured:
+            return structured.group(1).lower() in cls.NOISE_NAMES
+        noise = cls.NOISE_LEVEL.search(line)
+        if noise is None:
             return False
         signal = cls.SIGNAL_LEVEL.search(line)
-        return signal is None or noise_at < signal.start()
+        return signal is None or noise.start() < signal.start()
 
     @classmethod
     def clean(cls, content: str) -> str:
