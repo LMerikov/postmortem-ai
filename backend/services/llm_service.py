@@ -5,7 +5,7 @@ import re
 import json
 import logging
 from config import Config
-from prompts.analyze import ANALYZE_SYSTEM_PROMPT, ANALYZE_USER_PROMPT
+from prompts.analyze import ANALYZE_USER_PROMPT, build_system_prompt
 from services.log_parser import preprocess
 from services.providers.factory import ProviderFactory
 
@@ -50,11 +50,11 @@ def _call_llm(system: str, user: str, max_tokens: int = 4096) -> dict:
     raise ValueError(f"All LLM providers failed: {' | '.join(errors)}")
 
 
-def analyze_logs(content: str) -> dict:
-    """Analyze logs and return postmortem dict. Uses multi-provider (Phase 3)."""
+def analyze_logs(content: str, language: str = "es") -> dict:
+    """Analyze logs and return postmortem dict in `language` ("es"/"en"). Uses multi-provider (Phase 3)."""
     parsed = preprocess(content)
     user_prompt = ANALYZE_USER_PROMPT.format(user_input=parsed["content"])
-    raw = _call_llm(ANALYZE_SYSTEM_PROMPT, user_prompt)
+    raw = _call_llm(build_system_prompt(language), user_prompt)
     if isinstance(raw, str):
         clean = raw.strip()
         if clean.startswith("```"):
@@ -64,13 +64,14 @@ def analyze_logs(content: str) -> dict:
     return raw
 
 
-def analyze_logs_stream(content: str):
+def analyze_logs_stream(content: str, language: str = "es"):
     """
     Generator que streamea desde Groq (primario, ~500 tok/s).
     Si Groq falla → fallback a Anthropic.
     """
     parsed = preprocess(content)
     user_prompt = ANALYZE_USER_PROMPT.format(user_input=parsed["content"])
+    system_prompt = build_system_prompt(language)
 
     provider = ProviderFactory.get_primary_provider()
     accumulated = ""
@@ -78,7 +79,7 @@ def analyze_logs_stream(content: str):
 
     try:
         for text in provider.stream(
-            system=ANALYZE_SYSTEM_PROMPT,
+            system=system_prompt,
             user=user_prompt,
             max_tokens=4096
         ):
@@ -98,7 +99,7 @@ def analyze_logs_stream(content: str):
         accumulated = ""
         try:
             for text in anthropic_provider.stream(
-                system=ANALYZE_SYSTEM_PROMPT,
+                system=system_prompt,
                 user=user_prompt,
                 max_tokens=4096
             ):

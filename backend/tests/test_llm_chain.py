@@ -58,7 +58,7 @@ def test_analyze_route_returns_429_with_retry_after(tmp_path, monkeypatch):
 
     import routes.analyze as analyze_route
 
-    def boom(_content):
+    def boom(_content, language="es"):
         raise analyze_route.RateLimitedError(17)
 
     monkeypatch.setattr(analyze_route, "analyze_logs", boom)

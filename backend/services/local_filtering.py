@@ -99,30 +99,32 @@ class LocalFilter:
         return True
 
     @classmethod
-    def create_default_postmortem(cls, content: str, severity: str, reason: str) -> dict:
+    def create_default_postmortem(cls, content: str, severity: str, reason: str, language: str = "es") -> dict:
         """Crea un postmortem básico sin LLM para eventos rutinarios detectados localmente."""
+        text = _DEFAULT_TEXT.get(language, _DEFAULT_TEXT["es"])
         return {
-            'title': f'Evento Rutinario - Severidad {severity}',
+            'title': text['title'].format(severity=severity),
             'severity': severity,
-            'summary': f'{reason}. Evento menor que no requiere análisis detallado de postmortem.',
+            'summary': text['summary'].format(reason=text['reason']),
             'timeline': [],
-            'root_cause': 'Evento esperado / Ruido operacional detectado localmente.',
+            'root_cause': text['root_cause'],
             'impact': {
                 'users_affected': '0',
                 'duration': '< 1 min',
                 'services_affected': [],
                 'revenue_impact': '$0'
             },
-            'actions_taken': ['Evento registrado automáticamente'],
+            'actions_taken': [text['action']],
             'action_items': [
                 {
-                    'description': 'Evaluar si este tipo de eventos requiere alertas adicionales',
-                    'owner': 'Equipo de SRE',
+                    'description': text['item'],
+                    'owner': text['owner'],
                     'priority': 'LOW'
                 }
             ],
-            'lessons_learned': ['Considerar ajustar umbrales de alertas para reducir ruido operacional'],
+            'lessons_learned': [text['lesson']],
             'monitoring_recommendations': [],
+            'language': language if language in _DEFAULT_TEXT else 'es',
             '_meta': {
                 'generated_locally': True,
                 'filtered_out': True,
@@ -131,7 +133,31 @@ class LocalFilter:
         }
 
 
-def process_with_local_filter(content: str) -> tuple:
+_DEFAULT_TEXT = {
+    'es': {
+        'title': 'Evento Rutinario - Severidad {severity}',
+        'reason': 'Contenido insuficiente o ruido operacional detectado localmente',
+        'summary': '{reason}. Evento menor que no requiere análisis detallado de postmortem.',
+        'root_cause': 'Evento esperado / Ruido operacional detectado localmente.',
+        'action': 'Evento registrado automáticamente',
+        'item': 'Evaluar si este tipo de eventos requiere alertas adicionales',
+        'owner': 'Equipo de SRE',
+        'lesson': 'Considerar ajustar umbrales de alertas para reducir ruido operacional',
+    },
+    'en': {
+        'title': 'Routine Event - Severity {severity}',
+        'reason': 'Not enough content, or operational noise detected locally',
+        'summary': '{reason}. Minor event that does not need a detailed postmortem.',
+        'root_cause': 'Expected event / operational noise detected locally.',
+        'action': 'Event recorded automatically',
+        'item': 'Assess whether this kind of event needs additional alerts',
+        'owner': 'SRE team',
+        'lesson': 'Consider tuning alert thresholds to reduce operational noise',
+    },
+}
+
+
+def process_with_local_filter(content: str, language: str = "es") -> tuple:
     """
     Procesa el contenido con el filtro local.
 
@@ -153,7 +179,8 @@ def process_with_local_filter(content: str) -> tuple:
     if not LocalFilter.should_send_to_llm(filtered, severity):
         postmortem = LocalFilter.create_default_postmortem(
             filtered, severity,
-            reason='Contenido insuficiente o ruido operacional detectado localmente'
+            reason='Contenido insuficiente o ruido operacional detectado localmente',
+            language=language,
         )
         return (postmortem, False, severity, filtered)
 

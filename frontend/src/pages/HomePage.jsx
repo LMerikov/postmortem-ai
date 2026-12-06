@@ -112,7 +112,7 @@ export function HomePage() {
     abortRef.current = controller
     setPhase('loading')
     try {
-      const result = await analyzeLogs(content, { signal: controller.signal })
+      const result = await analyzeLogs(content, { signal: controller.signal, language: i18n.language })
       navigate(`/result/${result.id}`)
     } catch (e) {
       if (e.name === 'AbortError') return

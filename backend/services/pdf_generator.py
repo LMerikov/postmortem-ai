@@ -1,4 +1,5 @@
 import html
+import re
 from io import BytesIO
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -10,6 +11,11 @@ from reportlab.platypus import (
     SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable
 )
 from reportlab.lib.enums import TA_LEFT, TA_CENTER
+
+from services.export_labels import (
+    LABELS, REPO_URL, ROOT_CAUSE_KEYWORDS, event_type_name, is_missing, is_no_action,
+    labels_for, localize_fixed_phrases, owner_name, priority_name, value_or_no_data,
+)
 
 
 SEVERITY_COLORS = {
@@ -44,27 +50,45 @@ BORDER   = colors.HexColor("#DDDDDD")
 PAGE_WIDTH = A4[0] - 4 * cm  # ~17cm
 
 
+# Helvetica (estándar en PDF) no tiene estos caracteres y los dibuja como ■.
+_PDF_CHARS = str.maketrans({
+    "\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2212": "-",
+    "\u202f": " ", "\u2009": " ", "\u200b": "",
+})
+
+
+def _pdf_safe(value):
+    """Copia del postmortem con los caracteres que la fuente no dibuja ya sustituidos."""
+    if isinstance(value, str):
+        return value.translate(_PDF_CHARS)
+    if isinstance(value, list):
+        return [_pdf_safe(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _pdf_safe(v) for k, v in value.items()}
+    return value
+
+
 def _cell(text, style):
     """Convierte texto en Paragraph para word-wrap correcto en tablas."""
     return Paragraph(str(text), style)
 
 
-def _add_timeline_section(story, timeline, cell_hdr, cell_style, heading_style):
+def _add_timeline_section(story, timeline, cell_hdr, cell_style, heading_style, t=LABELS["es"]):
     """Agrega la sección de Timeline al PDF."""
     if not timeline:
         return
-    story.append(Paragraph("Timeline", heading_style))
+    story.append(Paragraph(t["timeline"], heading_style))
     col_w = [2.5 * cm, 11 * cm, 3.5 * cm]
     rows = [[
-        _cell("Hora",   cell_hdr),
-        _cell("Evento", cell_hdr),
-        _cell("Tipo",   cell_hdr),
+        _cell(t["time"],  cell_hdr),
+        _cell(t["event"], cell_hdr),
+        _cell(t["type"],  cell_hdr),
     ]]
     for entry in timeline:
         rows.append([
             _cell(html.escape(entry.get("time", "")),                       cell_style),
             _cell(html.escape(entry.get("event", "")),                      cell_style),
-            _cell(html.escape(str(entry.get("type") or "").title()),        cell_style),
+            _cell(html.escape(event_type_name(entry.get("type"), t)),          cell_style),
         ])
     t = Table(rows, colWidths=col_w, repeatRows=1)
     t.setStyle(TableStyle([
@@ -81,22 +105,23 @@ def _add_timeline_section(story, timeline, cell_hdr, cell_style, heading_style):
     story.append(Spacer(1, 8))
 
 
-def _add_error_classification_section(story, error_classification, context, heading_style, cell_style, cell_lbl):
+def _add_error_classification_section(story, error_classification, context, heading_style, cell_style, cell_lbl,
+                                      t=LABELS["es"]):
     """Agrega clasificación del error y contexto del evento."""
     has_classification = error_classification and (error_classification.get("type") or error_classification.get("name"))
-    has_context = context and any(v and v != "No identificado" for v in context.values())
+    has_context = context and any(not is_missing(v) for v in context.values())
     if not has_classification and not has_context:
         return
 
-    story.append(Paragraph("Clasificación del Error", heading_style))
+    story.append(Paragraph(t["classification"], heading_style))
     rows = []
     if has_classification:
-        rows.append([_cell("Tipo", cell_lbl), _cell(html.escape(str(error_classification.get("type", ""))), cell_style)])
-        rows.append([_cell("Error", cell_lbl), _cell(html.escape(str(error_classification.get("name", ""))), cell_style)])
+        rows.append([_cell(t["class_type"], cell_lbl), _cell(html.escape(str(error_classification.get("type", ""))), cell_style)])
+        rows.append([_cell(t["class_name"], cell_lbl), _cell(html.escape(str(error_classification.get("name", ""))), cell_style)])
     if has_context:
-        for label, key in [("Endpoint", "endpoint"), ("Parámetros", "parameters"), ("Origen", "origin")]:
+        for label, key in [(t["endpoint"], "endpoint"), (t["parameters"], "parameters"), (t["origin"], "origin")]:
             val = context.get(key, "")
-            if val and val != "No identificado":
+            if not is_missing(val):
                 rows.append([_cell(label, cell_lbl), _cell(html.escape(str(val)), cell_style)])
 
     if rows:
@@ -115,11 +140,11 @@ def _add_error_classification_section(story, error_classification, context, head
         story.append(Spacer(1, 8))
 
 
-def _add_evidence_section(story, evidence_lines, body_style, heading_style):
+def _add_evidence_section(story, evidence_lines, body_style, heading_style, t=LABELS["es"]):
     """Agrega la sección de Evidencia Clave del log."""
     if not evidence_lines:
         return
-    story.append(Paragraph("Evidencia Clave", heading_style))
+    story.append(Paragraph(t["evidence"], heading_style))
     for line in evidence_lines:
         story.append(Paragraph(
             f"• <font name='Courier' size='8'>{html.escape(str(line))}</font>",
@@ -128,40 +153,41 @@ def _add_evidence_section(story, evidence_lines, body_style, heading_style):
     story.append(Spacer(1, 4))
 
 
-def _add_security_and_confidence(story, security_assessment, confidence_level, attack_analysis, heading_style, cell_style, cell_lbl):
+def _add_security_and_confidence(story, security_assessment, confidence_level, attack_analysis, heading_style, cell_style, cell_lbl,
+                                  t=LABELS["es"]):
     """Agrega evaluación de seguridad, nivel de confianza y análisis de ataque en una sola tabla."""
     if not security_assessment and not confidence_level:
         return
 
-    story.append(Paragraph("Evaluación de Seguridad", heading_style))
+    story.append(Paragraph(t["security"], heading_style))
     rows = []
     detected = "no"
     if security_assessment:
         detected = security_assessment.get("detected", "no")
         color_map = {"yes": "D63031", "suspicious": "F39C12", "no": "27AE60"}
-        label_map = {"yes": "ATAQUE DETECTADO", "suspicious": "SOSPECHOSO", "no": "Sin amenaza"}
+        label_map = t["security_state"]
         color_hex = color_map.get(detected, "555555")
         label = label_map.get(detected, detected.upper())
         rows.append([
-            _cell("Estado", cell_lbl),
+            _cell(t["status"], cell_lbl),
             Paragraph(f"<font color='#{color_hex}'><b>{label}</b></font>", cell_style)
         ])
         if security_assessment.get("details"):
-            rows.append([_cell("Detalle", cell_lbl), _cell(html.escape(str(security_assessment["details"])), cell_style)])
+            rows.append([_cell(t["details"], cell_lbl), _cell(html.escape(str(security_assessment["details"])), cell_style)])
 
     if attack_analysis and detected in ("yes", "suspicious"):
         attempt_count = str(attack_analysis.get("attempt_count", ""))
         time_window   = str(attack_analysis.get("time_window", ""))
         pattern       = str(attack_analysis.get("pattern", ""))
         if attempt_count:
-            rows.append([_cell("Intentos", cell_lbl),          _cell(html.escape(attempt_count), cell_style)])
+            rows.append([_cell(t["attempts"], cell_lbl),          _cell(html.escape(attempt_count), cell_style)])
         if time_window:
-            rows.append([_cell("Ventana de tiempo", cell_lbl), _cell(html.escape(time_window), cell_style)])
+            rows.append([_cell(t["time_window"], cell_lbl), _cell(html.escape(time_window), cell_style)])
         if pattern:
-            rows.append([_cell("Patrón", cell_lbl),            _cell(html.escape(pattern), cell_style)])
+            rows.append([_cell(t["pattern"], cell_lbl),            _cell(html.escape(pattern), cell_style)])
 
     if confidence_level:
-        rows.append([_cell("Confianza", cell_lbl), _cell(html.escape(str(confidence_level)), cell_style)])
+        rows.append([_cell(t["confidence"], cell_lbl), _cell(html.escape(str(confidence_level)), cell_style)])
 
     if rows:
         lbl_bg = {"yes": colors.HexColor("#FDECEA"), "suspicious": colors.HexColor("#FFF8E1")}.get(detected, CARD_BG)
@@ -181,7 +207,7 @@ def _add_security_and_confidence(story, security_assessment, confidence_level, a
         story.append(Spacer(1, 8))
 
 
-def _add_technical_fix_section(story, technical_fix, body_style, heading_style):
+def _add_technical_fix_section(story, technical_fix, body_style, heading_style, t=LABELS["es"]):
     """Agrega la sección de Solución Técnica."""
     if not technical_fix:
         return
@@ -189,65 +215,66 @@ def _add_technical_fix_section(story, technical_fix, body_style, heading_style):
     definitive = technical_fix.get("definitive", "")
     if not immediate and not definitive:
         return
-    story.append(Paragraph("Solución Técnica", heading_style))
+    story.append(Paragraph(t["technical_fix"], heading_style))
     if immediate:
-        story.append(Paragraph(f"<b>Quick Fix:</b> {html.escape(str(immediate))}", body_style))
+        story.append(Paragraph(f"<b>{t['fix_immediate']}:</b> {html.escape(str(immediate))}", body_style))
     if definitive:
-        story.append(Paragraph(f"<b>Solución Definitiva:</b> {html.escape(str(definitive))}", body_style))
+        story.append(Paragraph(f"<b>{t['fix_definitive']}:</b> {html.escape(str(definitive))}", body_style))
     story.append(Spacer(1, 4))
 
 
-def _add_actions_section(story, actions, body_style, heading_style):
+def _add_actions_section(story, actions, body_style, heading_style, t=LABELS["es"]):
     """Agrega la sección de Acciones Tomadas al PDF."""
     if not actions:
         return
-    real_actions = [a for a in actions if a and "ninguna" not in str(a).lower()]
+    real_actions = [a for a in actions if a and not is_no_action(a)]
     if not real_actions:
         return
-    story.append(Paragraph("Acciones Tomadas Durante el Incidente", heading_style))
+    story.append(Paragraph(t["actions_taken"], heading_style))
     for action in real_actions:
         story.append(Paragraph(f"• {html.escape(str(action))}", body_style))
 
 
-def _add_action_items_section(story, action_items, body_style, heading_style):
+def _add_action_items_section(story, action_items, body_style, heading_style, t=LABELS["es"]):
     """Agrega la sección de Tareas de Seguimiento al PDF."""
     if not action_items:
         return
-    story.append(Paragraph("Tareas de Seguimiento", heading_style))
+    story.append(Paragraph(t["action_items"], heading_style))
     for item in action_items:
-        prio     = item.get("priority", "MEDIUM")
+        prio     = str(item.get("priority", "MEDIUM")).upper()
         prio_hex = PRIORITY_HEX.get(prio, "555555")
+        label    = html.escape(priority_name(prio, t).upper())
         desc     = html.escape(str(item.get("description", "")))
-        owner    = html.escape(str(item.get("owner", "TBD")))
+        owner    = html.escape(owner_name(item.get("owner"), t))
         story.append(Paragraph(
-            f"<font color='#{prio_hex}'><b>[{prio}]</b></font> {desc} — <i>{owner}</i>",
+            f"<font color='#{prio_hex}'><b>[{label}]</b></font> {desc} — <i>{owner}</i>",
             body_style,
         ))
 
 
-def _add_lessons_section(story, lessons, body_style, heading_style):
+def _add_lessons_section(story, lessons, body_style, heading_style, t=LABELS["es"]):
     """Agrega la sección de Lecciones Aprendidas al PDF."""
     if not lessons:
         return
-    story.append(Paragraph("Lecciones Aprendidas", heading_style))
+    story.append(Paragraph(t["lessons"], heading_style))
     for i, lesson in enumerate(lessons, 1):
         story.append(Paragraph(f"{i}. {html.escape(str(lesson))}", body_style))
 
 
-def _add_monitoring_section(story, recs, body_style, heading_style):
+def _add_monitoring_section(story, recs, body_style, heading_style, t=LABELS["es"]):
     """Agrega la sección de Recomendaciones de Monitoreo al PDF."""
     if not recs:
         return
-    story.append(Paragraph("Recomendaciones de Monitoreo", heading_style))
+    story.append(Paragraph(t["monitoring"], heading_style))
     for rec in recs:
         story.append(Paragraph(f"• {html.escape(str(rec))}", body_style))
 
 
-def _add_design_issues_section(story, design_issues, body_style, heading_style):
+def _add_design_issues_section(story, design_issues, body_style, heading_style, t=LABELS["es"]):
     """Agrega problemas de diseño detectados como texto plano con bullet naranja."""
     if not design_issues or len(design_issues) == 0:
         return
-    story.append(Paragraph("Problemas de Diseño Detectados", heading_style))
+    story.append(Paragraph(t["design_issues"], heading_style))
     issue_style = ParagraphStyle("design_issue", parent=body_style,
                                  leftIndent=8, spaceAfter=4)
     for issue in design_issues:
@@ -259,24 +286,19 @@ def _add_design_issues_section(story, design_issues, body_style, heading_style):
     story.append(Spacer(1, 8))
 
 
-def _add_sre_metrics_section(story, sre_metrics, heading_style, cell_style, cell_lbl):
+def _add_sre_metrics_section(story, sre_metrics, heading_style, cell_style, cell_lbl, t=LABELS["es"]):
     """Agrega métricas SRE específicas — tabla con cabecera violeta y labels en bold."""
     if not sre_metrics or not any(sre_metrics.values()):
         return
-    story.append(Paragraph("Métricas SRE Recomendadas", heading_style))
+    story.append(Paragraph(t["sre_metrics"], heading_style))
     hdr_style = ParagraphStyle("sre_hdr", parent=cell_style,
                                fontName="Helvetica-Bold", textColor=colors.white)
-    rows = [[_cell("Métrica", hdr_style), _cell("Objetivo", hdr_style)]]
-    for key, label in [
-        ("latency_percentiles", "Latencia (p95, p99)"),
-        ("error_rates",         "Tasas de Error"),
-        ("external_apis",       "APIs Externas"),
-        ("resource_utilization","Recursos"),
-    ]:
+    rows = [[_cell(t["metric"], hdr_style), _cell(t["target"], hdr_style)]]
+    for key, label in t["sre"].items():
         val = sre_metrics.get(key, "")
         if isinstance(val, str):
             val = val.strip()
-        if val and val != "No aplica":
+        if not is_missing(val):
             rows.append([_cell(label, cell_lbl), _cell(html.escape(str(val)), cell_style)])
     if len(rows) > 1:
         t = Table(rows, colWidths=[5 * cm, 12 * cm], repeatRows=1)
@@ -344,6 +366,8 @@ def generate_pdf(postmortem: dict, created_at: str | None = None, timezone_name:
     brand_style   = ParagraphStyle("Brand",   parent=styles["Normal"], fontSize=8,  textColor=ACCENT,   fontName="Helvetica-Bold")
     sev_badge     = ParagraphStyle("SevBadge",parent=styles["Normal"], fontSize=9,  textColor=colors.white, fontName="Helvetica-Bold", alignment=TA_CENTER)
 
+    postmortem = _pdf_safe(localize_fixed_phrases(postmortem))
+    t = labels_for(postmortem)
     severity  = postmortem.get("severity", "P3")
     sev_color = SEVERITY_COLORS.get(severity, colors.HexColor("#636E72"))
 
@@ -369,14 +393,14 @@ def generate_pdf(postmortem: dict, created_at: str | None = None, timezone_name:
     story.append(header_top)
     story.append(Spacer(1, 4))
 
-    story.append(Paragraph(html.escape(postmortem.get("title", "Incidente sin título")), title_style))
+    story.append(Paragraph(html.escape(postmortem.get("title") or t["untitled"]), title_style))
     story.append(Paragraph(
-        f"Generado {_format_created_at(created_at, timezone_name)}",
+        f"{t['generated']} {_format_created_at(created_at, timezone_name)}",
         small_style))
     story.append(HRFlowable(width="100%", thickness=1.5, color=sev_color, spaceAfter=10))
 
     # ── Resumen Ejecutivo ────────────────────────────────────────────
-    story.append(Paragraph("Resumen Ejecutivo", heading_style))
+    story.append(Paragraph(t["summary"], heading_style))
     story.append(Paragraph(html.escape(postmortem.get("summary", "")), body_style))
 
     # ── Clasificación del Error y Contexto ───────────────────────────
@@ -384,34 +408,39 @@ def generate_pdf(postmortem: dict, created_at: str | None = None, timezone_name:
         story,
         postmortem.get("error_classification"),
         postmortem.get("context"),
-        heading_style, cell_style, cell_lbl,
+        heading_style, cell_style, cell_lbl, t,
     )
 
     # ── Timeline ────────────────────────────────────────────────────
-    _add_timeline_section(story, postmortem.get("timeline", []), cell_hdr, cell_style, heading_style)
+    _add_timeline_section(story, postmortem.get("timeline", []), cell_hdr, cell_style, heading_style, t)
 
     # ── Análisis de Causa Raíz ───────────────────────────────────────
-    story.append(Paragraph("Análisis de Causa Raíz", heading_style))
+    story.append(Paragraph(t["root_cause"], heading_style))
     root_cause_text = html.escape(postmortem.get("root_cause", ""))
-    for kw in ["TRIGGER INICIAL", "CASCADA", "EVIDENCIA", "CONCLUSIÓN"]:
-        root_cause_text = root_cause_text.replace(kw + ":", f"<b><font color='#5B3FB0'>{kw}:</font></b>")
+    root_cause_text = re.sub(
+        r"\b(" + "|".join(re.escape(kw) for kw in ROOT_CAUSE_KEYWORDS) + r"):",
+        lambda m: f"<b><font color='#5B3FB0'>{m.group(1)}:</font></b>",
+        root_cause_text,
+    )
     story.append(Paragraph(root_cause_text, body_style))
 
     # ── Evidencia ────────────────────────────────────────────────────
-    _add_evidence_section(story, postmortem.get("evidence_lines", []), body_style, heading_style)
+    _add_evidence_section(story, postmortem.get("evidence_lines", []), body_style, heading_style, t)
 
     # ── Impacto ──────────────────────────────────────────────────────
-    story.append(Paragraph("Impacto", heading_style))
+    story.append(Paragraph(t["impact"], heading_style))
     impact = postmortem.get("impact", {})
-    services = ", ".join(impact.get("services_affected", [])) or "Desconocido"
     impact_rows = [
-        [_cell("Usuarios Afectados", cell_lbl), _cell(html.escape(str(impact.get("users_affected", "Desconocido"))), cell_style)],
-        [_cell("Duración",           cell_lbl), _cell(html.escape(str(impact.get("duration", "Desconocido"))),       cell_style)],
-        [_cell("Servicios",          cell_lbl), _cell(html.escape(services),                                          cell_style)],
-        [_cell("Impacto Económico",  cell_lbl), _cell(html.escape(str(impact.get("revenue_impact", "Desconocido"))), cell_style)],
+        [_cell(t[label_key], cell_lbl), _cell(html.escape(value_or_no_data(impact.get(key), t)), cell_style)]
+        for label_key, key in [
+            ("users_affected", "users_affected"),
+            ("duration",       "duration"),
+            ("services",       "services_affected"),
+            ("revenue",        "revenue_impact"),
+        ]
     ]
-    t = Table(impact_rows, colWidths=[4.5 * cm, 12.5 * cm])
-    t.setStyle(TableStyle([
+    impact_table = Table(impact_rows, colWidths=[4.5 * cm, 12.5 * cm])
+    impact_table.setStyle(TableStyle([
         ("BACKGROUND",   (0, 0), (0, -1), CARD_BG),
         ("BACKGROUND",   (1, 0), (1, -1), BG),
         ("GRID",         (0, 0), (-1, -1), 0.4, BORDER),
@@ -421,7 +450,7 @@ def generate_pdf(postmortem: dict, created_at: str | None = None, timezone_name:
         ("TOPPADDING",   (0, 0), (-1, -1), 5),
         ("BOTTOMPADDING",(0, 0), (-1, -1), 5),
     ]))
-    story.append(t)
+    story.append(impact_table)
     story.append(Spacer(1, 8))
 
     # ── Evaluación de Seguridad ─────────────────────────────────────
@@ -430,38 +459,38 @@ def generate_pdf(postmortem: dict, created_at: str | None = None, timezone_name:
         postmortem.get("security_assessment"),
         postmortem.get("confidence_level"),
         postmortem.get("attack_analysis"),
-        heading_style, cell_style, cell_lbl,
+        heading_style, cell_style, cell_lbl, t,
     )
 
     # ── Solución Técnica ─────────────────────────────────────────────
-    _add_technical_fix_section(story, postmortem.get("technical_fix"), body_style, heading_style)
+    _add_technical_fix_section(story, postmortem.get("technical_fix"), body_style, heading_style, t)
 
     # ── Problemas de Diseño ──────────────────────────────────────────
-    _add_design_issues_section(story, postmortem.get("design_issues", []), body_style, heading_style)
+    _add_design_issues_section(story, postmortem.get("design_issues", []), body_style, heading_style, t)
 
     # ── Acciones Tomadas ─────────────────────────────────────────────
-    _add_actions_section(story, postmortem.get("actions_taken", []), body_style, heading_style)
+    _add_actions_section(story, postmortem.get("actions_taken", []), body_style, heading_style, t)
 
     # ── Tareas de Seguimiento ────────────────────────────────────────
-    _add_action_items_section(story, postmortem.get("action_items", []), body_style, heading_style)
+    _add_action_items_section(story, postmortem.get("action_items", []), body_style, heading_style, t)
 
     # ── Lecciones Aprendidas ─────────────────────────────────────────
-    _add_lessons_section(story, postmortem.get("lessons_learned", []), body_style, heading_style)
+    _add_lessons_section(story, postmortem.get("lessons_learned", []), body_style, heading_style, t)
 
     # ── Recomendaciones de Monitoreo ─────────────────────────────────
-    _add_monitoring_section(story, postmortem.get("monitoring_recommendations", []), body_style, heading_style)
+    _add_monitoring_section(story, postmortem.get("monitoring_recommendations", []), body_style, heading_style, t)
 
     # ── Métricas SRE ─────────────────────────────────────────────────
     _add_sre_metrics_section(
         story,
         postmortem.get("sre_metrics", {}),
-        heading_style, cell_style, cell_lbl,
+        heading_style, cell_style, cell_lbl, t,
     )
 
     # ── Footer ───────────────────────────────────────────────────────
     story.append(HRFlowable(width="100%", thickness=1, color=BORDER, spaceBefore=14))
     story.append(Paragraph(
-        "Generado por <b>Postmortem.ai</b> — De logs caóticos a postmortems profesionales en segundos.",
+        t["footer"].format(brand=f"<b>Postmortem.ai</b> ({REPO_URL})"),
         small_style))
 
     doc.build(story)

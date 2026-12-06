@@ -106,11 +106,11 @@ def test_analyze_route_never_passes_secrets_on(tmp_path, monkeypatch, stream):
     seen = []
     postmortem = {"title": "Pool exhausted", "severity": "P1", "summary": "s"}
 
-    def fake_analyze(content):
+    def fake_analyze(content, language="es"):
         seen.append(content)
         return postmortem
 
-    def fake_stream(content):
+    def fake_stream(content, language="es"):
         seen.append(content)
         yield json.dumps({"status": "complete", "postmortem": postmortem})
 

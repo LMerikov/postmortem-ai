@@ -13,6 +13,8 @@ from services.cache_service import normalize_for_cache, find_in_cache, save_to_c
 from models.postmortem import save_postmortem
 from services.owner import owner_hash_from_request
 from services.redaction import redact_secrets
+from prompts.analyze import LANGUAGES
+from services.export_labels import localize_fixed_phrases
 
 logger = logging.getLogger(__name__)
 
@@ -30,12 +32,18 @@ def _sse(payload: dict):
     )
 
 
-def _phase1_filter(content):
+def _request_language(data: dict) -> str:
+    """Idioma del postmortem: el de la interfaz, "es" por defecto."""
+    language = str(data.get("language") or "es").lower()[:2]
+    return language if language in LANGUAGES else "es"
+
+
+def _phase1_filter(content, language):
     """PHASE 1: Filtrado local. Retorna (postmortem_local, should_call_llm, cleaned_content, phase1_error)."""
     phase1_error = None
     try:
         postmortem_local, should_call_llm, severity_local, cleaned_content = \
-            process_with_local_filter(content)
+            process_with_local_filter(content, language)
         logger.info(f"Phase1: should_call_llm={should_call_llm} severity={severity_local} "
                     f"content_len={len(content)} filtered_len={len(cleaned_content)}")
     except Exception as e:
@@ -46,12 +54,13 @@ def _phase1_filter(content):
     return postmortem_local, should_call_llm, cleaned_content, phase1_error
 
 
-def _phase2_cache(cleaned_content, owner):
+def _phase2_cache(cleaned_content, owner, language):
     """PHASE 2: Cache por similitud, aislada por propietario. Retorna (postmortem, id, normalized)."""
     normalized = normalize_for_cache(cleaned_content)
     try:
         cached = find_in_cache(normalized, owner, threshold=0.70)
-        if cached:
+        # Un análisis en otro idioma no sirve: se vuelve a pedir al modelo.
+        if cached and cached.get("language", "es") == language:
             postmortem_id = save_postmortem(cached, source="cache", owner_hash=owner)
             return cached, postmortem_id, normalized
     except Exception as e:
@@ -60,13 +69,14 @@ def _phase2_cache(cleaned_content, owner):
     return None, None, normalized
 
 
-def _phase3_stream(content, normalized, owner):
+def _phase3_stream(content, normalized, owner, language):
     """PHASE 3 con streaming. Retorna Response."""
     def generate():
-        for chunk in analyze_logs_stream(content):
+        for chunk in analyze_logs_stream(content, language=language):
             parsed = json.loads(chunk)
             if parsed.get("status") == "complete":
-                postmortem_data = parsed["postmortem"]
+                postmortem_data = localize_fixed_phrases({**parsed["postmortem"], "language": language})
+                parsed["postmortem"] = postmortem_data
                 postmortem_id = save_postmortem(postmortem_data, source="analyze", owner_hash=owner)
                 parsed["id"] = postmortem_id
                 try:
@@ -82,10 +92,10 @@ def _phase3_stream(content, normalized, owner):
     )
 
 
-def _phase3_non_stream(content, normalized, phase1_error, owner):
+def _phase3_non_stream(content, normalized, phase1_error, owner, language):
     """PHASE 3 sin streaming. Retorna jsonify response."""
     try:
-        postmortem = analyze_logs(content)
+        postmortem = localize_fixed_phrases({**analyze_logs(content, language=language), "language": language})
         postmortem_id = save_postmortem(postmortem, source="analyze", owner_hash=owner)
 
         try:
@@ -112,6 +122,7 @@ def analyze():
     data = request.get_json(force=True)
     content = data.get("content", "").strip()
     stream = data.get("stream", False)
+    language = _request_language(data)
 
     if not content:
         return jsonify({"error": "content is required"}), 400
@@ -122,7 +133,7 @@ def analyze():
     owner = owner_hash_from_request()
 
     # PHASE 1: Filtrado local
-    postmortem_local, should_call_llm, cleaned_content, phase1_error = _phase1_filter(content)
+    postmortem_local, should_call_llm, cleaned_content, phase1_error = _phase1_filter(content, language)
 
     if not should_call_llm:
         local_id = save_postmortem(postmortem_local, source="local_filter", owner_hash=owner)
@@ -135,7 +146,7 @@ def analyze():
         return _sse(payload) if stream else jsonify(payload)
 
     # PHASE 2: Cache por similitud
-    cached, postmortem_id, normalized = _phase2_cache(cleaned_content, owner)
+    cached, postmortem_id, normalized = _phase2_cache(cleaned_content, owner, language)
     if cached:
         payload = {
             "id": postmortem_id,
@@ -148,6 +159,6 @@ def analyze():
 
     # PHASE 3: LLM (Groq → Claude fallback)
     if stream:
-        return _phase3_stream(content, normalized, owner)
+        return _phase3_stream(content, normalized, owner, language)
 
-    return _phase3_non_stream(content, normalized, phase1_error, owner)
+    return _phase3_non_stream(content, normalized, phase1_error, owner, language)
