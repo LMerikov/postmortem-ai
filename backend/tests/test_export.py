@@ -97,3 +97,20 @@ def test_english_postmortem_gets_english_fixed_phrases():
 def test_pdf_replaces_glyphs_the_font_lacks():
     from services.pdf_generator import _pdf_safe
     assert _pdf_safe({"a": ["5‑second"]}) == {"a": ["5-second"]}
+
+
+def test_pdf_embeds_brand_fonts():
+    from services import pdf_generator
+    assert pdf_generator.FONTS["body"] == "Geist-Regular"
+    pdf = generate_pdf({**POSTMORTEM, "root_cause": "CASCADA: A → B"})
+    for font in (b"Geist-Regular", b"Archivo-SemiExpanded-SemiBold", b"GeistMono-Regular"):
+        assert font in pdf
+
+
+def test_pdf_fonts_fall_back_when_files_are_missing(tmp_path, monkeypatch):
+    from services import pdf_generator
+    # Simula un proceso nuevo: ninguna fuente registrada y la carpeta vacía.
+    monkeypatch.setattr(pdf_generator.pdfmetrics, "getRegisteredFontNames", lambda: [])
+    fonts = pdf_generator._register_fonts(tmp_path)
+    assert fonts["body"] == "Helvetica"
+    assert fonts["mono"] == "Courier"
