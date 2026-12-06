@@ -136,3 +136,12 @@ def test_pdf_palette_matches_the_app():
 def test_pdf_builds_for_every_severity():
     for severity in ("P0", "P1", "P2", "P3", "P4", "P9"):
         assert generate_pdf({**POSTMORTEM, "severity": severity}).startswith(b"%PDF")
+
+
+def test_markdown_icons_follow_the_app_palette():
+    from services.markdown_generator import PRIORITY_ICONS, SEVERITY_ICONS
+    assert SEVERITY_ICONS == {"P0": "🔴", "P1": "🟡", "P2": "🔵", "P3": "⚪", "P4": "⚫"}
+    assert PRIORITY_ICONS == {"HIGH": "🔴", "MEDIUM": "🟡", "LOW": "⚫"}
+    md = generate_markdown({**POSTMORTEM, "severity": "P1", "language": "en"})
+    assert "**Severity:** 🟡 P1 - High" in md
+    assert "[🔴 HIGH]" in md
