@@ -90,7 +90,8 @@ def test_error_lines_survive_the_filter(name, log):
 def test_info_and_debug_lines_are_dropped(name, log):
     _, _, _, filtered = process_with_local_filter(log, "es")
     for line in _non_empty(filtered):
-        assert not any(level in line for level in LocalFilter.NOISE_LEVELS), line
+        first_level = re.search(r"\b(?:INFO|DEBUG|TRACE|ERROR|WARN|WARNING|FATAL|CRITICAL)\b", line)
+        assert first_level is None or first_level.group(0) not in ("INFO", "DEBUG", "TRACE"), line
 
 
 # --- Characterization: building blocks ------------------------------------------------
@@ -283,6 +284,53 @@ def test_words_containing_oom_or_killed_are_not_p0(content):
 ])
 def test_system_failures_are_p0(content):
     assert LocalFilter.estimate_severity_local(content)[0] == "P0"
+
+
+@pytest.mark.parametrize("line", [
+    '{"level":"info","msg":"health check ok"}',
+    '{"level": "DEBUG", "msg": "tick"}',
+    '{"time":"2026-01-01T10:00:00Z","severity":"INFO","message":"request served"}',
+    '{"log.level":"trace","message":"span closed"}',
+    '{"msg":"retry after ERROR","level":"info"}',
+    'time=2026-01-01T10:00:00Z level=info msg="cache warm"',
+    'level="debug" msg=tick',
+    '2026-01-01 10:00:00\tINFO\tstarted worker pool',
+    'INFO started',
+    'DEBUG tick',
+])
+def test_structured_and_tab_separated_noise_is_noise(line):
+    assert LocalFilter.is_noise_line(line)
+
+
+@pytest.mark.parametrize("line", [
+    '{"level":"error","msg":"db down"}',
+    '{"msg":"level=info set by user","level":"error"}',
+    'level=warn msg="disk 90%"',
+    '2026-01-01 10:00:00\tERROR\tpool exhausted',
+    'ERROR failed to load INFO panel',
+    '2026-01-01 10:00:00 WARN [x] INFO: cache cold',
+    'loglevel changed to debug by admin',
+    'PagerDuty alert severity: info',
+    'USERINFO: missing',
+])
+def test_structured_signal_lines_are_kept(line):
+    assert not LocalFilter.is_noise_line(line)
+
+
+def test_a_json_log_with_only_info_stays_local():
+    """Before, JSON lines were never noise, so a log of only "level":"info" was sent to the model."""
+    log = "\n".join(f'{{"level":"info","msg":"health check ok for pod {i}"}}' for i in range(20))
+    postmortem, should_call_llm, _, _ = process_with_local_filter(log, "en")
+    assert should_call_llm is False
+    assert postmortem["_meta"]["generated_locally"] is True
+
+
+def test_a_json_log_with_an_error_reaches_the_model():
+    lines = [f'{{"level":"info","msg":"request {i} ok"}}' for i in range(10)]
+    lines.insert(5, '{"level":"error","msg":"payment provider returned 503"}')
+    _, should_call_llm, _, filtered = process_with_local_filter("\n".join(lines), "en")
+    assert should_call_llm is True
+    assert filtered.strip() == '{"level":"error","msg":"payment provider returned 503"}'
 
 
 def test_a_short_word_containing_oom_stays_local():
