@@ -1,3 +1,8 @@
+import importlib
+import json
+import sys
+
+import pytest
 from services.export_labels import value_or_no_data
 from services.markdown_generator import generate_markdown
 from services.pdf_generator import generate_pdf
@@ -92,6 +97,74 @@ def test_english_postmortem_gets_english_fixed_phrases():
     assert pm["evidence_lines"] == ["No identificado"]  # log quotes stay as they are
     spanish = {"root_cause": "TRIGGER INICIAL: x", "language": "es"}
     assert localize_fixed_phrases(spanish) == spanish
+
+
+@pytest.mark.parametrize("spanish,english", [
+    ("8 minutos 0 segundos", "8 minutes 0 seconds"),
+    ("1 minuto 10 segundos", "1 minute 10 seconds"),
+    ("2 segundos", "2 seconds"),
+    ("1 hora y 5 minutos", "1 hour and 5 minutes"),
+    ("aproximadamente 3 horas", "about 3 hours"),
+    ("menos de 1 minuto", "less than 1 minute"),
+    ("45 Minutos", "45 minutes"),
+    ("2 días", "2 days"),
+    ("18 minutes 40 seconds", "18 minutes 40 seconds"),
+    ("< 1 min", "< 1 min"),
+    ("No identificado", "Not identified"),
+])
+def test_english_postmortem_gets_an_english_duration(spanish, english):
+    from services.export_labels import localize_fixed_phrases
+    pm = localize_fixed_phrases({"language": "en", "impact": {"duration": spanish, "users_affected": "12"}})
+    assert pm["impact"] == {"duration": english, "users_affected": "12"}
+
+
+def test_duration_is_only_translated_in_english_and_only_in_the_duration_field():
+    from services.export_labels import localize_fixed_phrases
+    spanish = {"language": "es", "impact": {"duration": "8 minutos 0 segundos"}}
+    assert localize_fixed_phrases(spanish) == spanish
+    english = localize_fixed_phrases({
+        "language": "en",
+        "impact": {"duration": "3 minutos", "users_affected": "retries for 3 minutos"},
+        "evidence_lines": ["worker paused 3 minutos"],
+    })
+    assert english["impact"]["users_affected"] == "retries for 3 minutos"
+    assert english["evidence_lines"] == ["worker paused 3 minutos"]
+
+
+def test_postmortem_without_impact_is_left_alone():
+    from services.export_labels import localize_fixed_phrases
+    assert localize_fixed_phrases({"language": "en", "impact": None}) == {"language": "en", "impact": None}
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_analyze_route_returns_and_stores_an_english_duration(tmp_path, monkeypatch, stream):
+    """Seen live: an English postmortem showed "8 minutos 0 segundos" as its duration."""
+    monkeypatch.setenv("DATABASE_URL", "")
+    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "t.db"))
+    monkeypatch.setenv("DEMO_MODE", "false")
+    for name in [m for m in sys.modules if m in ("config", "app") or m.startswith(("models", "routes", "services"))]:
+        del sys.modules[name]
+    app_module = importlib.import_module("app")
+    app_module.limiter.enabled = False
+    import routes.analyze as analyze_route
+
+    answer = {"title": "Checkout errors", "severity": "P1", "summary": "s",
+              "impact": {"duration": "8 minutos 0 segundos", "users_affected": "Not identified"}}
+    monkeypatch.setattr(analyze_route, "analyze_logs", lambda content, language="es": json.loads(json.dumps(answer)))
+    monkeypatch.setattr(analyze_route, "analyze_logs_stream", lambda content, language="es": iter(
+        [json.dumps({"status": "complete", "postmortem": json.loads(json.dumps(answer))})]))
+    client = app_module.app.test_client()
+    log = "2026-11-20 14:06:10 ERROR [checkout] payment authorization failed\n" * 2
+    headers = {"X-Client-Id": "bob-00000000000000000"}
+
+    resp = client.post("/api/analyze", json={"content": log, "stream": stream, "language": "en"}, headers=headers)
+    body = resp.get_data(as_text=True)
+    payload = json.loads(body.split("data: ", 1)[1]) if stream else json.loads(body)
+
+    assert resp.status_code == 200
+    assert payload["postmortem"]["impact"]["duration"] == "8 minutes 0 seconds"
+    stored = client.get(f"/api/postmortems/{payload['id']}", headers=headers).get_json()
+    assert stored["data"]["impact"]["duration"] == "8 minutes 0 seconds"
 
 
 def test_pdf_replaces_glyphs_the_font_lacks():
