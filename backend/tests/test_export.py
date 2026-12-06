@@ -122,3 +122,17 @@ def test_pdf_footer_is_brand_and_link_only():
     from services.pdf_generator import footer_text
     assert footer_text(LABELS["es"]) == "Generado con <b>Postmortem.ai</b> (https://github.com/LMerikov/postmortem-ai)."
     assert footer_text(LABELS["en"]) == "Generated with <b>Postmortem.ai</b> (https://github.com/LMerikov/postmortem-ai)."
+
+
+def test_pdf_palette_matches_the_app():
+    from services.pdf_generator import PRIORITY_HEX, SEVERITY_HEX, block_text_hex
+    # frontend/src/components/Postmortem/SeverityBadge.jsx y ActionItems.jsx
+    assert SEVERITY_HEX == {"P0": "D9261C", "P1": "F0C20A", "P2": "2B57D6", "P3": "F2F2EC", "P4": "8C8C88"}
+    assert PRIORITY_HEX == {"HIGH": "D9261C", "MEDIUM": "F0C20A", "LOW": "8C8C88"}
+    assert [block_text_hex(SEVERITY_HEX[s]) for s in ("P0", "P1", "P2", "P3", "P4")] == \
+        ["FFFFFF", "111111", "FFFFFF", "111111", "111111"]
+
+
+def test_pdf_builds_for_every_severity():
+    for severity in ("P0", "P1", "P2", "P3", "P4", "P9"):
+        assert generate_pdf({**POSTMORTEM, "severity": severity}).startswith(b"%PDF")
