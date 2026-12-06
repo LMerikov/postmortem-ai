@@ -5,8 +5,10 @@ from services.export_labels import (
 )
 
 
-SEVERITY_ICONS = {"P0": "🔴", "P1": "🟠", "P2": "🟡", "P3": "🔵", "P4": "⚪"}
-PRIORITY_ICONS = {"HIGH": "🔴", "MEDIUM": "🟡", "LOW": "🟢"}
+# Los mismos colores que la app y el PDF: rojo, amarillo, azul, blanco y gris.
+# No hay emoji gris: ⚫ hace de gris; la palabra siempre va al lado.
+SEVERITY_ICONS = {"P0": "🔴", "P1": "🟡", "P2": "🔵", "P3": "⚪", "P4": "⚫"}
+PRIORITY_ICONS = {"HIGH": "🔴", "MEDIUM": "🟡", "LOW": "⚫"}
 TIMELINE_ICONS = {"alert": "🚨", "action": "⚡", "escalation": "📣", "resolution": "✅", "detection": "🔍"}
 
 
