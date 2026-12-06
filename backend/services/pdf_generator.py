@@ -24,21 +24,27 @@ from services.export_labels import (
 
 logger = logging.getLogger(__name__)
 
-# Paleta de la app (DESIGN.md): tinta casi negra y los bloques rojo, amarillo y azul.
+# Paleta de la app (DESIGN.md, frontend/tailwind.config.js): los mismos bloques que
+# SeverityBadge y ActionItems, con texto negro sobre los bloques claros.
 RED    = "D9261C"
-ORANGE = "E5531A"
 YELLOW = "F0C20A"
-OCHRE  = "B8860B"   # amarillo legible como texto sobre blanco
 BLUE   = "2B57D6"
+WHITE  = "F2F2EC"
 GREY   = "8C8C88"
+OCHRE  = "B8860B"   # amarillo legible como texto sobre blanco (estado "sospechoso")
 GREEN  = "1E8E3E"
 
-SEVERITY_HEX = {"P0": RED, "P1": ORANGE, "P2": YELLOW, "P3": BLUE, "P4": GREY}
+SEVERITY_HEX = {"P0": RED, "P1": YELLOW, "P2": BLUE, "P3": WHITE, "P4": GREY}
 SEVERITY_COLORS = {k: colors.HexColor(f"#{v}") for k, v in SEVERITY_HEX.items()}
-# Texto del distintivo de severidad: blanco, salvo sobre amarillo.
-SEVERITY_TEXT = {"P2": colors.HexColor("#111111")}
+PRIORITY_HEX = {"HIGH": RED, "MEDIUM": YELLOW, "LOW": GREY}
+# Bloques con texto blanco; el resto lleva texto negro, como en la app.
+_WHITE_TEXT = {RED, BLUE}
 
-PRIORITY_HEX = {"HIGH": RED, "MEDIUM": OCHRE, "LOW": BLUE}
+
+def block_text_hex(block_hex: str) -> str:
+    """Color del texto sobre un bloque de la paleta."""
+    return "FFFFFF" if block_hex in _WHITE_TEXT else "111111"
+
 
 BG       = colors.HexColor("#FFFFFF")
 CARD_BG  = colors.HexColor("#F4F4EF")
@@ -286,12 +292,15 @@ def _add_action_items_section(story, action_items, body_style, heading_style, t=
     story.append(Paragraph(t["action_items"], heading_style))
     for item in action_items:
         prio     = str(item.get("priority", "MEDIUM")).upper()
-        prio_hex = PRIORITY_HEX.get(prio, "555555")
+        prio_hex = PRIORITY_HEX.get(prio, YELLOW)
         label    = html.escape(priority_name(prio, t).upper())
         desc     = html.escape(str(item.get("description", "")))
         owner    = html.escape(owner_name(item.get("owner"), t))
+        # Bloque de color con la palabra, como la etiqueta de prioridad de la app.
+        chip = (f"<span backColor='#{prio_hex}' color='#{block_text_hex(prio_hex)}'>"
+                f"<b>&nbsp;{label}&nbsp;</b></span>")
         story.append(Paragraph(
-            f"<font color='#{prio_hex}'><b>[{label}]</b></font> {desc} — <i>{owner}</i>",
+            f"{chip}&nbsp; {desc} — <i>{owner}</i>",
             body_style,
         ))
 
@@ -410,31 +419,39 @@ def generate_pdf(postmortem: dict, created_at: str | None = None, timezone_name:
     cell_lbl      = ParagraphStyle("CellLbl", parent=styles["Normal"], fontSize=8,  textColor=TEXT,   fontName=FONTS["bold"], leading=11)
     brand_style   = ParagraphStyle("Brand",   parent=styles["Normal"], fontSize=8,  textColor=ACCENT,   fontName=FONTS["heading"])
     sev_badge     = ParagraphStyle("SevBadge",parent=styles["Normal"], fontSize=9,  textColor=colors.white, fontName=FONTS["bold"], alignment=TA_CENTER)
+    sev_word      = ParagraphStyle("SevWord", parent=styles["Normal"], fontSize=7.5, textColor=INK, fontName=FONTS["heading"], alignment=TA_CENTER)
 
     postmortem = _pdf_safe(localize_fixed_phrases(postmortem))
     t = labels_for(postmortem)
     severity  = postmortem.get("severity", "P3")
-    sev_color = SEVERITY_COLORS.get(severity, colors.HexColor(f"#{GREY}"))
-    sev_badge.textColor = SEVERITY_TEXT.get(severity, colors.white)
+    if severity not in SEVERITY_HEX:
+        severity = "P3"
+    sev_color = SEVERITY_COLORS[severity]
+    sev_badge.textColor = colors.HexColor(f"#{block_text_hex(SEVERITY_HEX[severity])}")
+    # El bloque blanco de P3 no se ve sobre el papel: la línea bajo el título va en tinta.
+    rule_color = INK if severity == "P3" else sev_color
 
     story = []
 
     # ── Header ──────────────────────────────────────────────────────
+    # Distintivo como el de la app: bloque de color con el código y, al lado, la palabra.
     header_top = Table(
         [[Paragraph("POSTMORTEM.AI", brand_style),
-          Paragraph(f"<b>{severity}</b>", sev_badge)]],
-        colWidths=[PAGE_WIDTH - 1.5 * cm, 1.5 * cm]
+          Paragraph(f"<b>{severity}</b>", sev_badge),
+          Paragraph(html.escape(t["severity"][severity].upper()), sev_word)]],
+        colWidths=[PAGE_WIDTH - 4.3 * cm, 1.2 * cm, 3.1 * cm]
     )
     header_top.setStyle(TableStyle([
         ("BACKGROUND",   (1, 0), (1, 0), sev_color),
-        ("ROUNDEDCORNERS", [4]),
+        ("BOX",          (1, 0), (2, 0), 0.75, INK),
+        ("LINEBEFORE",   (2, 0), (2, 0), 0.75, INK),
         ("VALIGN",       (0, 0), (-1, -1), "MIDDLE"),
         ("LEFTPADDING",  (0, 0), (-1, -1), 0),
         ("RIGHTPADDING", (0, 0), (-1, -1), 0),
         ("TOPPADDING",   (0, 0), (-1, -1), 4),
         ("BOTTOMPADDING",(0, 0), (-1, -1), 4),
-        ("LEFTPADDING",  (1, 0), (1, 0), 4),
-        ("RIGHTPADDING", (1, 0), (1, 0), 4),
+        ("LEFTPADDING",  (1, 0), (2, 0), 4),
+        ("RIGHTPADDING", (1, 0), (2, 0), 4),
     ]))
     story.append(header_top)
     story.append(Spacer(1, 4))
@@ -443,7 +460,7 @@ def generate_pdf(postmortem: dict, created_at: str | None = None, timezone_name:
     story.append(Paragraph(
         f"{t['generated']} {_format_created_at(created_at, timezone_name)}",
         small_style))
-    story.append(HRFlowable(width="100%", thickness=1.5, color=sev_color, spaceAfter=10))
+    story.append(HRFlowable(width="100%", thickness=1.5, color=rule_color, spaceAfter=10))
 
     # ── Resumen Ejecutivo ────────────────────────────────────────────
     story.append(Paragraph(t["summary"], heading_style))
