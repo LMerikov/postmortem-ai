@@ -83,6 +83,10 @@ def test_the_original_answer_is_not_modified():
     "backlog 12000 messages ... consumer lag 9m",
     "2026-01-01T10:10:05Z ERROR [api] payment provider returned 503 for all requests",
     "payment provider returned 503 for all requests.",
+    "consumer lag 9m ... backlog 12000 messages",  # same line, reordered
+    "2026-01-01 10:05:00 WARN queue backlog 12000 messages",  # brackets dropped
+    "WARN [queue] consumer lag 9m, backlog 12000",  # fields reordered and cut
+    "2026-1-1 10:5:00 WARN backlog 12000",  # numbers without leading zeros
 ])
 def test_quotes_found_in_the_log(quote):
     assert quote_in_source(quote, Source(LOG))
@@ -90,7 +94,8 @@ def test_quotes_found_in_the_log(quote):
 
 @pytest.mark.parametrize("quote", [
     "2026-01-01 10:07:00 ERROR [db] connection pool exhausted",
-    "consumer lag 9m ... backlog 12000 messages",  # pieces out of order
+    "payment provider returned 503 ... backlog 12000 messages",  # two lines, out of order
+    "backlog 12000 messages, consumer lag 19m",  # one number changed
     "payment provider returned 500 for all requests",
     "[14:30] Rollback initiated to version 2.3.0",
 ])
@@ -143,6 +148,61 @@ def test_unquoted_log_line_in_evidence_is_checked():
 def test_root_cause_prose_without_quotes_is_left_alone():
     root_cause = "TRIGGER INICIAL: x. EVIDENCIA: no hay líneas de log suficientes. CONCLUSIÓN: y."
     assert _verify({"root_cause": root_cause})["root_cause"] == root_cause
+
+
+QUEUE_LOG = open(os.path.join(os.path.dirname(BACKEND), "examples", "logs", "05-queue-backlog.log"),
+                 encoding="utf-8").read()
+
+
+def test_quoted_line_with_a_long_tag_inside_is_kept():
+    """Regression seen live: "[invoice-worker]" inside a quoted line was cut out as a quote of
+    its own, so the real line no longer matched, was removed and confidence fell from 92% to 50%."""
+    root_cause = (
+        "TRIGGER INICIAL: x. EVIDENCIA: "
+        '"2026-09-22 10:07:01 ERROR [invoice-worker] delivery SLA exceeded for synthetic order '
+        'fixture-001 elapsed_s=360 sla_s=300"; '
+        '"2026-09-22 10:08:21 INFO  [ops] config diff found: WORKER_CONCURRENCY changed from 8 to 1 during rollout". '
+        "CONCLUSIÓN: y."
+    )
+    result = verify_postmortem({"root_cause": root_cause, "confidence_level": "92%"}, QUEUE_LOG, "es")
+    assert result["_verification"]["removed_count"] == 0
+    assert result["root_cause"] == root_cause
+    assert result["confidence_level"] == "92%"
+
+
+def test_invented_quoted_line_with_a_tag_inside_is_still_removed():
+    root_cause = 'EVIDENCIA: "2026-09-22 10:07:30 ERROR [invoice-worker] mail provider down". CONCLUSIÓN: y.'
+    result = verify_postmortem({"root_cause": root_cause}, QUEUE_LOG, "es")
+    assert result["_verification"]["removed"]["root_cause_evidence"] == [
+        "2026-09-22 10:07:30 ERROR [invoice-worker] mail provider down"]
+    assert "[invoice-worker]" not in result["root_cause"]
+
+
+def test_bracketed_tags_are_not_quotes():
+    root_cause = "EVIDENCIA: los avisos de [invoice-worker] y [queue] coinciden con el despliegue. CONCLUSIÓN: y."
+    result = verify_postmortem({"root_cause": root_cause}, QUEUE_LOG, "es")
+    assert result["_verification"]["removed_count"] == 0
+    assert result["root_cause"] == root_cause
+
+
+def test_json_array_of_quotes_in_evidence():
+    root_cause = (
+        'EVIDENCIA: ["2026-09-22 10:05:00 WARN  [alert] InvoiceEmailQueueAgeHigh oldest_age_s=292 threshold_s=180", '
+        '"2026-09-22 10:05:00 WARN  [alert] DiskFull"]. CONCLUSIÓN: y.'
+    )
+    result = verify_postmortem({"root_cause": root_cause}, QUEUE_LOG, "es")
+    assert result["_verification"]["removed"]["root_cause_evidence"] == ["2026-09-22 10:05:00 WARN  [alert] DiskFull"]
+
+
+def test_plain_log_lines_separated_by_semicolons_are_checked_one_by_one():
+    real = ("2026-09-22 10:08:21 INFO  [ops] config diff found: WORKER_CONCURRENCY changed from 8 to 1 during rollout; "
+            "2026-09-22 10:09:00 INFO  [deploy] restored WORKER_CONCURRENCY=8 on all four replicas")
+    kept = verify_postmortem({"root_cause": f"EVIDENCIA: {real}. CONCLUSIÓN: y."}, QUEUE_LOG, "es")
+    assert kept["_verification"]["removed_count"] == 0
+    mixed = verify_postmortem(
+        {"root_cause": f"EVIDENCIA: {real}; 2026-09-22 10:09:30 ERROR [db] pool exhausted. CONCLUSIÓN: y."},
+        QUEUE_LOG, "es")
+    assert mixed["_verification"]["removed"]["root_cause_evidence"] == ["2026-09-22 10:09:30 ERROR [db] pool exhausted"]
 
 
 # --- Timeline -------------------------------------------------------------------------
@@ -261,3 +321,23 @@ def test_analyze_route_returns_and_stores_the_checked_answer(tmp_path, monkeypat
 
     stored = client.get(f"/api/postmortems/{payload['id']}", headers={"X-Client-Id": "alice-0000000000000000"})
     assert stored.get_json()["data"]["_verification"]["removed_count"] == 2
+
+
+def test_quotes_without_brackets_or_with_fields_reordered_are_kept():
+    """Regression seen live: the model wrote "INFO ops" for "INFO  [ops]" and summarised a queue line
+    with its fields reordered. All of it was real, yet it was removed and confidence fell to 50%."""
+    root_cause = (
+        "TRIGGER INICIAL: x. EVIDENCIA: "
+        "[2026-09-22 10:08:21 INFO ops config diff found: WORKER_CONCURRENCY changed from 8 to 1 during rollout]; "
+        "[2026-09-22 10:07:01 ERROR invoice-worker delivery SLA exceeded for synthetic order fixture-001 "
+        "elapsed_s=360 sla_s=300]; [2026-09-22 10:01:00 WARN queue depth=118 processed_per_min=16]. CONCLUSIÓN: y."
+    )
+    result = verify_postmortem({"root_cause": root_cause, "confidence_level": "92%"}, QUEUE_LOG, "es")
+    assert result["_verification"]["removed_count"] == 0
+    assert result["confidence_level"] == "92%"
+
+
+def test_summary_of_a_real_line_with_a_changed_number_is_removed():
+    root_cause = "EVIDENCIA: [2026-09-22 10:01:00 WARN queue depth=999 processed_per_min=16]. CONCLUSIÓN: y."
+    result = verify_postmortem({"root_cause": root_cause}, QUEUE_LOG, "es")
+    assert result["_verification"]["removed_count"] == 1

@@ -103,13 +103,33 @@ def _without_timestamps(text: str) -> str:
     return re.sub(r"\s+", " ", _TIMESTAMP.sub(" <ts> ", text)).strip()
 
 
+_WORD = re.compile(r"[^\W\d_]+|\d+|_+")
+
+
+def _tokens(text: str) -> list:
+    """Palabras y números, sin puntuación ni corchetes. Las letras sueltas ("t" y "z" de una
+    fecha ISO) no cuentan."""
+    tokens = []
+    for token in _WORD.findall(_normalize(text)):
+        if token.startswith("_") or (len(token) == 1 and token.isalpha()):
+            continue
+        tokens.append(token.lstrip("0") or "0" if token.isdigit() else token)
+    return tokens
+
+
 class Source:
-    """El log normalizado una sola vez, con y sin marcas de tiempo."""
+    """El log normalizado una sola vez: texto entero, sin marcas de tiempo y por líneas en palabras."""
 
     def __init__(self, text: str):
         self.norm = _normalize(text)
         self.no_ts = _without_timestamps(self.norm)
         self.clocks = _clocks(text)
+        self.lines = [words for words in (set(_tokens(line)) for line in str(text).splitlines()) if words]
+
+    def has_line_with(self, tokens: list) -> bool:
+        """True si una sola línea del log contiene todas esas palabras y números."""
+        wanted = set(tokens)
+        return any(wanted <= words for words in self.lines)
 
 
 def _pieces_in_order(text: str, haystack: str) -> bool:
@@ -125,12 +145,18 @@ def _pieces_in_order(text: str, haystack: str) -> bool:
 
 
 def quote_in_source(quote: str, source: Source) -> bool:
-    """True si la cita aparece en el log. Admite cortes con "..." si cada trozo aparece en orden,
-    y marcas de tiempo escritas con otro formato."""
+    """True si la cita aparece en el log. Admite cortes con "...", marcas de tiempo escritas
+    con otro formato y citas que dejan fuera o reordenan partes de una misma línea."""
     text = _normalize(_strip_wrapping(quote))
     if not text:
         return True
-    return _pieces_in_order(text, source.norm) or _pieces_in_order(_without_timestamps(text), source.no_ts)
+    if _pieces_in_order(text, source.norm) or _pieces_in_order(_without_timestamps(text), source.no_ts):
+        return True
+    # El modelo a veces quita corchetes, comillas o campos, o los reordena: se acepta si todas
+    # las palabras y números de la cita están en una misma línea del log. Una cita inventada
+    # trae palabras o números que esa línea no tiene.
+    tokens = _tokens(text)
+    return bool(tokens) and source.has_line_with(tokens)
 
 
 def _clock_key(hours: str, minutes: str) -> str:
@@ -170,22 +196,27 @@ def _bracket_groups(text: str) -> list:
 
 
 def _evidence_candidates(body: str) -> list:
-    """Citas dentro de la sección EVIDENCIA: grupos entre corchetes y textos entre comillas."""
+    """Citas dentro de la sección EVIDENCIA.
+
+    Primero los textos entre comillas, enteros: una línea citada puede llevar dentro
+    etiquetas como "[invoice-worker]" que no son citas aparte. Después, los grupos entre
+    corchetes que quedan fuera de las comillas y contienen una línea (con espacios); una
+    etiqueta suelta o una hora como "[08:30]" no es una cita.
+    """
     candidates = []
-    for group in _bracket_groups(body):
-        inner = group[1:-1].strip()
-        if len(inner) > 12:  # "[08:30]" es una hora, no una cita
-            candidates.append(group)
     outside = body
-    for group in candidates:
-        outside = outside.replace(group, " ")
-    for match in _QUOTED.finditer(outside):
+    for match in _QUOTED.finditer(body):
         candidates.append(next(g for g in match.groups() if g))
-    # Sin corchetes ni comillas, pero la sección es una línea de log pegada tal cual.
-    plain = body.strip().rstrip(".").strip()
-    if not candidates and _STARTS_WITH_TIMESTAMP.match(plain):
-        candidates.append(plain)
-    return candidates
+        outside = outside.replace(match.group(0), " ", 1)
+    for group in _bracket_groups(outside):
+        inner = group[1:-1].strip()
+        if len(inner) > 12 and " " in inner:
+            candidates.append(group)
+    if candidates:
+        return candidates
+    # Sin comillas ni corchetes: líneas de log pegadas tal cual, separadas por ";" o saltos de línea.
+    pieces = [p.strip().rstrip(".").strip() for p in re.split(r";\s+|\n", body)]
+    return [p for p in pieces if _STARTS_WITH_TIMESTAMP.match(p)]
 
 
 def _check_root_cause(root_cause: str, source: Source, text: dict):
