@@ -217,5 +217,17 @@
     "notice": "Esta demo analiza solo los incidentes de ejemplo, sin llamar a un modelo: elige uno y pulsa Generar postmortem. Para analizar tus propios logs,",
     "install": "instálalo con tu clave de API.",
     "only": "En esta demo solo se pueden analizar los incidentes de ejemplo. Para tus propios logs, instala Postmortem.ai con tu clave de API."
+  },
+  "verification": {
+    "removedTitle_one": "Se quitó {{count}} afirmación que no aparece en los logs",
+    "removedTitle_other": "Se quitaron {{count}} afirmaciones que no aparecen en los logs",
+    "removedBody": "El modelo citó líneas, horas o acciones que no están en lo que pegaste, así que se quitaron del borrador.",
+    "confidenceCapped": "La confianza se limitó (el modelo decía {{from}}).",
+    "mentionsTitle": "Datos sin respaldo en los logs",
+    "mentionsBody": "El texto menciona versiones u horas que no aparecen en los logs; compruébalas antes de compartirlo:",
+    "showRemoved": "Ver lo que se quitó",
+    "quotes": "Citas",
+    "events": "Eventos de la línea de tiempo",
+    "actions": "Acciones"
   }
 }

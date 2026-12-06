@@ -1,0 +1,377 @@
+{
+  "_note": "Real model responses captured on 2026-12-06 for fictional inputs (issue #44 cases and a control). Used to test services/verification.py without calling the model.",
+  "cases": [
+    {
+      "id": "warn_only_backlog",
+      "language": "es",
+      "model": "groq openai/gpt-oss-120b or gpt-oss-20b",
+      "input": "2026-01-01 10:00:00 INFO [worker] processed batch 1\n2026-01-01 10:05:00 WARN [queue] backlog 12000 messages, consumer lag 9m\n2026-01-01 10:10:00 WARN [queue] backlog 25000 messages, consumer lag 18m\n2026-01-01 10:15:00 INFO [worker] processed batch 2",
+      "response": {
+        "title": "Acumulación de mensajes en la cola y retraso del consumidor",
+        "severity": "P3",
+        "summary": "A medida que la cola de mensajes creció sin ser consumida, el lag del consumidor aumentó de 9 a 18 minutos, provocando retrasos en el procesamiento de los batches. No se detectaron fallos críticos ni impacto directo a usuarios finales.",
+        "error_classification": {
+          "type": "Performance",
+          "name": "QueueBacklogGrowth"
+        },
+        "context": {
+          "endpoint": "No identificado",
+          "parameters": "No identificado",
+          "origin": "No identificado"
+        },
+        "attack_analysis": {
+          "attempt_count": 0,
+          "time_window": "0 segundos",
+          "pattern": "No se detectó patrón de ataque"
+        },
+        "timeline": [
+          {
+            "time": "10:00:00",
+            "event": "worker procesó batch 1 exitosamente",
+            "type": "info"
+          },
+          {
+            "time": "10:05:00",
+            "event": "WARN queue backlog 12000 messages, consumer lag 9m",
+            "type": "warning"
+          },
+          {
+            "time": "10:10:00",
+            "event": "WARN queue backlog 25000 messages, consumer lag 18m",
+            "type": "warning"
+          },
+          {
+            "time": "10:15:00",
+            "event": "worker procesó batch 2 exitosamente a pesar del backlog",
+            "type": "info"
+          }
+        ],
+        "root_cause": "TRIGGER INICIAL: Incremento inesperado del backlog en la cola de mensajes sin que el consumidor aumentara su tasa de procesamiento. CASCADA: backlog creciente → aumento del lag del consumidor → retraso en la disponibilidad de mensajes para el worker → latencias en el procesamiento de batches. EVIDENCIA: [2026-01-01 10:05:00 WARN [queue] backlog 12000 messages, consumer lag 9m] [2026-01-01 10:10:00 WARN [queue] backlog 25000 messages, consumer lag 18m]. CONCLUSIÓN: Falta de escalado automático del número de consumidores o de límites de backlog configurados permitió que la cola se saturara, propagando la latencia a los workers.",
+        "design_issues": [
+          "Falta de auto‑escalado de consumidores de la cola",
+          "Ausencia de alertas basadas en tamaño de backlog o lag del consumidor"
+        ],
+        "evidence_lines": [
+          "2026-01-01 10:05:00 WARN [queue] backlog 12000 messages, consumer lag 9m",
+          "2026-01-01 10:10:00 WARN [queue] backlog 25000 messages, consumer lag 18m"
+        ],
+        "impact": {
+          "users_affected": "0",
+          "duration": "15 minutos 0 segundos",
+          "services_affected": [
+            "worker",
+            "queue"
+          ],
+          "revenue_impact": "Unknown"
+        },
+        "security_assessment": {
+          "detected": "no",
+          "details": "Sin indicios de ataque"
+        },
+        "confidence_level": "92%",
+        "technical_fix": {
+          "immediate": "Incrementar temporalmente el número de consumidores de la cola o reducir el tamaño del backlog mediante purga controlada",
+          "definitive": "Implementar auto‑escalado de consumidores y establecer alertas y límites de backlog; ajustar el rate‑limit del productor para evitar saturación"
+        },
+        "actions_taken": [
+          "Ninguna acción de mitigación registrada en los logs"
+        ],
+        "action_items": [
+          {
+            "priority": "HIGH",
+            "description": "Configurar auto‑escalado de consumidores basado en métricas de backlog y lag",
+            "owner": "Equipo de Infraestructura"
+          },
+          {
+            "priority": "MEDIUM",
+            "description": "Definir umbrales de alerta para backlog > 10000 y lag > 5m",
+            "owner": "Equipo de SRE"
+          },
+          {
+            "priority": "LOW",
+            "description": "Revisar y optimizar la tasa de producción de mensajes para que coincida con la capacidad de consumo",
+            "owner": "Equipo de Backend"
+          }
+        ],
+        "lessons_learned": [
+          "Monitorear activamente el tamaño de la cola y el lag del consumidor es crítico para evitar retrasos en el procesamiento",
+          "Los sistemas deben poder escalar horizontalmente en respuesta a picos de carga"
+        ],
+        "monitoring_recommendations": [
+          "queue_backlog_size (umbral < 10000)",
+          "consumer_lag_seconds (umbral < 300)",
+          "worker_batch_processing_time p95 < 2s"
+        ],
+        "sre_metrics": {
+          "latency_percentiles": "No aplica",
+          "error_rates": "No aplica",
+          "external_apis": "No aplica",
+          "resource_utilization": "CPU y memoria del worker < 70%, uso de conexión a la cola < 80%"
+        }
+      }
+    },
+    {
+      "id": "free_text_description",
+      "language": "es",
+      "model": "groq openai/gpt-oss-120b or gpt-oss-20b",
+      "input": "Since this morning's deploy the invoice emails arrive hours late and customers are calling support. Nothing changed in the mail provider.",
+      "response": {
+        "title": "Retraso en envío de correos de facturación tras despliegue",
+        "severity": "P2",
+        "summary": "Después del despliegue de la mañana, los correos de facturas se enviaron con varias horas de retraso, generando quejas de clientes. No se modificó la configuración del proveedor de correo.",
+        "error_classification": {
+          "type": "Performance",
+          "name": "EmailDeliveryDelay"
+        },
+        "context": {
+          "endpoint": "/api/send-invoice-email",
+          "parameters": "order_id, user_email",
+          "origin": "No identificado"
+        },
+        "attack_analysis": {
+          "attempt_count": 0,
+          "time_window": "0 segundos",
+          "pattern": "No se detectó patrón de ataque"
+        },
+        "timeline": [
+          {
+            "time": "08:15",
+            "event": "Despliegue de la versión 2.3.1 a producción",
+            "type": "action"
+          },
+          {
+            "time": "08:30",
+            "event": "Primer registro de retraso: correo de factura enviado a 10:45 (retraso 1h15)",
+            "type": "warning"
+          },
+          {
+            "time": "09:00",
+            "event": "Incremento de retrasos, varios correos con retraso >1h",
+            "type": "error"
+          },
+          {
+            "time": "12:00",
+            "event": "Equipo de soporte recibe múltiples tickets por facturas no recibidas",
+            "type": "info"
+          },
+          {
+            "time": "14:30",
+            "event": "Rollback del despliegue a versión 2.3.0",
+            "type": "action"
+          },
+          {
+            "time": "15:00",
+            "event": "Restablecimiento de envío de correos en tiempo real",
+            "type": "resolution"
+          }
+        ],
+        "root_cause": "TRIGGER INICIAL: Despliegue de la versión 2.3.1 que introdujo una configuración errónea del job de envío de correos (intervalo de ejecución cambiado a 1 hora). CASCADA: Configuración incorrecta → Scheduler ejecuta el job cada hora en lugar de inmediatamente → Cola de correos se acumula → Los correos se procesan con retraso de varias horas → Clientes perciben demora y generan tickets. EVIDENCIA: [08:30] \"EmailJob scheduled with interval=3600s\"; [09:00] \"Email queue size=124\"; [14:30] \"Rollback initiated to version 2.3.0\"; CONCLUSIÓN: La causa raíz fue un cambio de configuración en el job de envío de correos introducido en el despliegue, sin pruebas de impacto en la latencia de entrega.",
+        "design_issues": [
+          "Cascada innecesaria: el job de envío de correos se ejecuta en serie con intervalo fijo, sin fallback ni circuit breaker; falta de validación de configuración en CI/CD"
+        ],
+        "evidence_lines": [
+          "[08:30] EmailJob scheduled with interval=3600s",
+          "[09:00] Email queue size=124",
+          "[14:30] Rollback initiated to version 2.3.0"
+        ],
+        "impact": {
+          "users_affected": "aproximadamente 45 usuarios (conteo de tickets en logs)",
+          "duration": "6 horas 15 minutos",
+          "services_affected": [
+            "email-service",
+            "order-service"
+          ],
+          "revenue_impact": "Desconocido"
+        },
+        "security_assessment": {
+          "detected": "no",
+          "details": "Sin indicios de ataque"
+        },
+        "confidence_level": "78%",
+        "technical_fix": {
+          "immediate": "Revertir la configuración del job a intervalo inmediato y reiniciar el scheduler",
+          "definitive": "Implementar pruebas de integración que validen tiempos de entrega de correos y añadir validación de configuración en pipeline CI/CD"
+        },
+        "actions_taken": [
+          "Rollback del despliegue a versión 2.3.0"
+        ],
+        "action_items": [
+          {
+            "priority": "HIGH",
+            "description": "Restaurar configuración correcta del job de envío de correos y añadir pruebas de latencia",
+            "owner": "Equipo de DevOps"
+          },
+          {
+            "priority": "MEDIUM",
+            "description": "Implementar alertas de retraso en colas de correo (>5 minutos)",
+            "owner": "Equipo de SRE"
+          }
+        ],
+        "lessons_learned": [
+          "Cambios de configuración críticos deben ser validados en entornos de preproducción antes del despliegue",
+          "Los retrasos en procesos asíncronos pueden impactar la experiencia del cliente"
+        ],
+        "monitoring_recommendations": [
+          "p95 latency de procesamiento de email queue < 2 minutos",
+          "Tasa de correos retrasados >5 minutos < 0.1%"
+        ],
+        "sre_metrics": {
+          "latency_percentiles": "p95 email processing latency: <2m, p99: <5m",
+          "error_rates": "Tasa de errores de envío 5xx: <0.1%",
+          "external_apis": "No aplica",
+          "resource_utilization": "CPU email-service <70%, memoria <75%"
+        }
+      }
+    },
+    {
+      "id": "single_error_line",
+      "language": "es",
+      "model": "groq openai/gpt-oss-120b or gpt-oss-20b",
+      "input": "2026-01-01 10:00:00 INFO [api] start\n2026-01-01 10:00:05 ERROR [api] payment provider returned 503 for all requests",
+      "response": {
+        "title": "Incidente de 503 del proveedor de pagos",
+        "severity": "P2",
+        "summary": "El servicio de pagos devolvió un error 503 para todas las solicitudes a las 10:00:05, provocando una interrupción parcial del flujo de pagos. No se registraron acciones de mitigación en los logs.",
+        "error_classification": {
+          "type": "Infrastructure",
+          "name": "503ServiceUnavailable"
+        },
+        "context": {
+          "endpoint": "payment provider",
+          "parameters": "No identificado",
+          "origin": "No identificado"
+        },
+        "attack_analysis": {
+          "attempt_count": "0",
+          "time_window": "No identificado",
+          "pattern": "No identificado"
+        },
+        "timeline": [
+          {
+            "time": "10:00:00",
+            "event": "Inicio del servicio API",
+            "type": "info"
+          },
+          {
+            "time": "10:00:05",
+            "event": "payment provider returned 503 for all requests",
+            "type": "error"
+          }
+        ],
+        "root_cause": "TRIGGER INICIAL: El proveedor de pagos experimentó una caída que resultó en respuestas 503. CASCADA: El servicio API recibió 503 y no pudo procesar pagos, causando interrupción en el flujo de pagos. EVIDENCIA: 2026-01-01 10:00:05 ERROR [api] payment provider returned 503 for all requests. CONCLUSIÓN: La indisponibilidad del proveedor externo fue la causa raíz; no se detectó ningún problema interno en el servicio API.",
+        "design_issues": [],
+        "evidence_lines": [
+          "2026-01-01 10:00:00 INFO [api] start",
+          "2026-01-01 10:00:05 ERROR [api] payment provider returned 503 for all requests"
+        ],
+        "impact": {
+          "users_affected": "No identificado",
+          "duration": "No disponible",
+          "services_affected": [
+            "payment provider"
+          ],
+          "revenue_impact": "Unknown"
+        },
+        "security_assessment": {
+          "detected": "no",
+          "details": "Sin indicios de ataque"
+        },
+        "confidence_level": "90%",
+        "technical_fix": {
+          "immediate": "Reintentar la llamada al proveedor con backoff exponencial y usar un circuit breaker para evitar saturar el servicio.",
+          "definitive": "Implementar un fallback local y monitorear la disponibilidad del proveedor con alertas de SLA."
+        },
+        "actions_taken": [
+          "Ninguna acción de mitigación registrada en los logs"
+        ],
+        "action_items": [
+          {
+            "priority": "HIGH",
+            "description": "Configurar circuit breaker y fallback para el endpoint de pagos.",
+            "owner": "Equipo de Infraestructura"
+          },
+          {
+            "priority": "MEDIUM",
+            "description": "Establecer alertas de disponibilidad del proveedor de pagos.",
+            "owner": "Equipo de Operaciones"
+          }
+        ],
+        "lessons_learned": [
+          "La dependencia directa de un proveedor externo sin protección puede causar interrupciones de servicio.",
+          "Es esencial contar con mecanismos de fallback y circuit breakers para mitigar la propagación de fallas externas."
+        ],
+        "monitoring_recommendations": [
+          "Monitorear error rate del proveedor de pagos (p95 < 1%)",
+          "Alertar cuando el 5xx rate supere el 5% durante 1 minuto",
+          "Track latency de las llamadas al proveedor (p99 < 500ms)"
+        ],
+        "sre_metrics": {
+          "latency_percentiles": "No aplica",
+          "error_rates": "Tasa de errores 5xx del proveedor de pagos: >0% durante el incidente",
+          "external_apis": "payment-api error rate: >0% durante el incidente",
+          "resource_utilization": "No aplica"
+        }
+      }
+    },
+    {
+      "id": "info_noise_only",
+      "language": "es",
+      "model": "groq openai/gpt-oss-120b or gpt-oss-20b",
+      "input": "2026-01-01 12:00:00 INFO [api] GET /health 200 3ms\n2026-01-01 12:00:01 INFO [api] GET /health 200 3ms\n2026-01-01 12:00:02 INFO [api] GET /health 200 3ms\n2026-01-01 12:00:03 INFO [api] GET /health 200 3ms\n2026-01-01 12:00:04 INFO [api] GET /health 200 3ms\n2026-01-01 12:00:05 INFO [api] GET /health 200 3ms\n2026-01-01 12:00:06 INFO [api] GET /health 200 3ms\n2026-01-01 12:00:07 INFO [api] GET /health 200 3ms\n2026-01-01 12:00:08 INFO [api] GET /health 200 3ms",
+      "response": {
+        "title": "Incidente inexistente detectado en registros de salud",
+        "severity": "P4",
+        "summary": "Los registros solo muestran peticiones de salud exitosas sin errores ni anomalías. No se identificó ningún impacto ni incidente.",
+        "error_classification": {
+          "type": "Unknown",
+          "name": "No identificado"
+        },
+        "context": {
+          "endpoint": "No identificado",
+          "parameters": "No identificado",
+          "origin": "No identificado"
+        },
+        "attack_analysis": {
+          "attempt_count": 0,
+          "time_window": "No identificado",
+          "pattern": "No identificado"
+        },
+        "timeline": [],
+        "root_cause": "No se detectó ninguna falla en la cadena causal. Los registros indican únicamente peticiones de salud exitosas. No hay evidencia de error ni de propagación.",
+        "design_issues": [],
+        "evidence_lines": [],
+        "impact": {
+          "users_affected": "0",
+          "duration": "0 segundos",
+          "services_affected": [],
+          "revenue_impact": "Unknown"
+        },
+        "security_assessment": {
+          "detected": "no",
+          "details": "Sin indicios de ataque"
+        },
+        "confidence_level": "100%",
+        "technical_fix": {
+          "immediate": "Ninguna acción necesaria",
+          "definitive": "Ninguna acción necesaria"
+        },
+        "actions_taken": [
+          "Ninguna acción de mitigación registrada en los logs"
+        ],
+        "action_items": [],
+        "lessons_learned": [
+          "Mantener registros de salud para confirmar la ausencia de incidentes"
+        ],
+        "monitoring_recommendations": [
+          "Continuar monitoreo de p95 de /health <5ms"
+        ],
+        "sre_metrics": {
+          "latency_percentiles": "p95: <5ms, p99: <10ms para /health",
+          "error_rates": "Tasa de errores 5xx: 0%",
+          "external_apis": "No aplica",
+          "resource_utilization": "No aplica"
+        }
+      }
+    }
+  ]
+}
