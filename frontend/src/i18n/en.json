@@ -224,7 +224,7 @@
     "removedBody": "The model quoted lines, times or actions that are not in what you pasted, so they were removed from the draft.",
     "confidenceCapped": "Confidence was capped (the model said {{from}}).",
     "mentionsTitle": "Details not backed by the logs",
-    "mentionsBody": "The text mentions versions or times that do not appear in the logs; check them before sharing:",
+    "mentionsBody": "The text mentions versions, times or figures that do not appear in the logs; check them before sharing:",
     "showRemoved": "Show what was removed",
     "quotes": "Quotes",
     "events": "Timeline events",
