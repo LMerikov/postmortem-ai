@@ -12,6 +12,7 @@ from services.local_filtering import process_with_local_filter
 from services.cache_service import normalize_for_cache, find_in_cache, save_to_cache
 from models.postmortem import save_postmortem
 from services.owner import owner_hash_from_request
+from services.redaction import redact_secrets
 
 logger = logging.getLogger(__name__)
 
@@ -114,6 +115,9 @@ def analyze():
 
     if not content:
         return jsonify({"error": "content is required"}), 400
+
+    # Antes de cualquier fase: ni el modelo, ni la caché, ni la base ven los secretos.
+    content = redact_secrets(content)
 
     owner = owner_hash_from_request()
 
