@@ -10,7 +10,7 @@
 
 Postmortem.ai convierte logs, stacktraces o una descripción del incidente en un postmortem estructurado: timeline, causa raíz, impacto, tareas de seguimiento y recomendaciones de monitoreo. El resultado se exporta en PDF o Markdown.
 
-**[Prueba la demo en línea →](https://postmortem-ai-demo.onrender.com)** (modo demo: cinco incidentes de ejemplo, sin registro; la primera visita puede tardar un minuto mientras el servidor gratuito despierta)
+**[Prueba la demo en línea →](https://postmortem-ai-demo.onrender.com)** (modo demo: incidentes de ejemplo, sin registro; la primera visita puede tardar un minuto mientras el servidor gratuito despierta)
 
 Español e inglés · Sin registro · Se ejecuta en local (ver [Inicio rápido](#inicio-rápido))
 
@@ -75,7 +75,7 @@ Usa **Cargar ejemplo** para probar con un incidente de pagos ficticio, o **Abrir
 
 ### Modo demo (sin clave de API)
 
-Con `DEMO_MODE=true` en `backend/.env` puedes publicar una demo sin clave de API. La página ofrece entonces los cinco incidentes de ejemplo. Al analizar uno se devuelve un postmortem ya generado (en español o en inglés): no se llama a ningún modelo ni se procesan logs de visitantes, y cualquier otro log recibe un aviso que remite a este repositorio. El historial, el dashboard y la exportación a PDF o Markdown funcionan igual.
+Con `DEMO_MODE=true` en `backend/.env` puedes publicar una demo sin clave de API. La página ofrece entonces los incidentes de ejemplo. Al analizar uno se devuelve un postmortem ya generado (en español o en inglés): no se llama a ningún modelo ni se procesan logs de visitantes, y cualquier otro log recibe un aviso que remite a este repositorio. El historial, el dashboard y la exportación a PDF o Markdown funcionan igual.
 
 Los postmortems guardados están en [backend/demo](backend/demo); `scripts/generate_demo.py` los regenera con una clave real.
 

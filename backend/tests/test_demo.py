@@ -35,7 +35,7 @@ def demo_app(tmp_path, monkeypatch):
 
 def test_every_example_has_both_languages_with_the_same_severity():
     examples = demo._load()
-    assert len(examples) == 5
+    assert len(examples) == 6
     for ex in examples:
         es, en = ex["postmortem"]["es"], ex["postmortem"]["en"]
         assert es["language"] == "es"
@@ -53,6 +53,17 @@ def test_demo_logs_match_examples_folder():
         assert demo._normalize(by_id[path.stem]) == demo._normalize(path.read_text()), path.name
 
 
+def test_queue_backlog_fixture_requires_analysis():
+    from services.local_filtering import process_with_local_filter
+
+    path = ROOT / "examples" / "logs" / "05-queue-backlog.log"
+    postmortem, should_analyze, severity, cleaned = process_with_local_filter(path.read_text(), "en")
+    assert should_analyze
+    assert postmortem is None
+    assert severity == "P2"
+    assert "delivery SLA exceeded" in cleaned
+
+
 def test_find_ignores_surrounding_whitespace():
     ex = demo._load()[1]
     padded = "\n\n" + "\n".join("  " + line for line in ex["logs"].splitlines()) + "\n"
@@ -68,8 +79,9 @@ def test_demo_endpoint_lists_examples(demo_app):
     assert demo_app.get("/api/health").get_json()["demo"] is True
 
 
-def test_demo_analyze_returns_stored_postmortem_in_requested_language(demo_app):
-    ex = demo._load()[3]
+@pytest.mark.parametrize("example_id", ["03-tls-certificate-expired", "05-queue-backlog"])
+def test_demo_analyze_returns_stored_postmortem_in_requested_language(demo_app, example_id):
+    ex = next(item for item in demo._load() if item["id"] == example_id)
     resp = demo_app.post("/api/analyze", json={"content": ex["logs"], "language": "en"}, headers=CLIENT)
     assert resp.status_code == 200
     body = resp.get_json()
