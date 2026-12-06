@@ -44,6 +44,7 @@ backend/venv/bin/python scripts/e2e.py         # terminal 2, from the repository
 | `backend/routes/` | API endpoints |
 | `backend/services/` | Log filter, cache, model providers, exports |
 | `backend/models/` | Persistence |
+| `backend/demo/` | Stored postmortems for demo mode (`DEMO_MODE=true`); regenerate with `scripts/generate_demo.py` |
 | `backend/tests/` | Backend tests |
 | `docs/ARQUITECTURA.md` | Architecture and trust boundaries (Spanish) |
 

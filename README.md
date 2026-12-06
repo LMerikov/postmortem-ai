@@ -71,6 +71,12 @@ VITE_API_TARGET=http://127.0.0.1:5050 npm run dev    # in frontend/
 
 To try it without your own logs, use the built-in example button or open one of the files in [examples/logs](examples/logs): four fictional incidents with their expected root cause.
 
+### Demo mode (no API key)
+
+Set `DEMO_MODE=true` in `backend/.env` to run a public demo without an API key. The page then offers the five example incidents. Analyzing one returns a postmortem generated beforehand (in Spanish or English), so no model is called and no visitor logs are processed: any other log gets a message pointing to this repository. History, dashboard and PDF/Markdown export work as usual.
+
+The stored postmortems live in [backend/demo](backend/demo); `scripts/generate_demo.py` regenerates them with a real key.
+
 ## How it uses AI
 
 - **Groq with GPT-OSS 120B** (`openai/gpt-oss-120b`) is the primary provider. Change it with `GROQ_MODEL`.
@@ -116,7 +122,8 @@ Flow, trust boundaries and decisions are in [docs/ARQUITECTURA.md](docs/ARQUITEC
 | POST | `/api/export/pdf` | PDF export |
 | GET | `/api/dashboard` | This browser's totals, severities and error types |
 | GET | `/api/stats` | Global count of generated postmortems, no content |
-| GET | `/api/health` | Service status |
+| GET | `/api/health` | Service status (includes `demo`) |
+| GET | `/api/demo` | Whether demo mode is on, and its example incidents |
 
 ## Checks
 

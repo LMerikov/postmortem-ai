@@ -69,6 +69,12 @@ npm run dev                     # http://localhost:5173
 
 Usa **Cargar ejemplo** para probar con un incidente de pagos ficticio, o **Abrir archivo** con los de [examples/logs](examples/logs) (cuatro incidentes ficticios, de P1 a una caída total P0, con su causa raíz esperada).
 
+### Modo demo (sin clave de API)
+
+Con `DEMO_MODE=true` en `backend/.env` puedes publicar una demo sin clave de API. La página ofrece entonces los cinco incidentes de ejemplo. Al analizar uno se devuelve un postmortem ya generado (en español o en inglés): no se llama a ningún modelo ni se procesan logs de visitantes, y cualquier otro log recibe un aviso que remite a este repositorio. El historial, el dashboard y la exportación a PDF o Markdown funcionan igual.
+
+Los postmortems guardados están en [backend/demo](backend/demo); `scripts/generate_demo.py` los regenera con una clave real.
+
 ## Cómo usa la IA
 
 - **Groq con GPT-OSS 120B** (`openai/gpt-oss-120b`) es el proveedor principal: rápido, con JSON fiable y razonamiento en esfuerzo bajo. Se cambia con `GROQ_MODEL`.
@@ -114,7 +120,8 @@ Flujo, límites de confianza y decisiones en [docs/ARQUITECTURA.md](docs/ARQUITE
 | POST | `/api/export/pdf` | Exporta a PDF |
 | GET | `/api/dashboard` | Resumen del navegador (`X-Client-Id`): totales, severidades y tipos de error |
 | GET | `/api/stats` | Contador global de postmortems generados, sin contenido |
-| GET | `/api/health` | Estado del servicio |
+| GET | `/api/health` | Estado del servicio (incluye `demo`) |
+| GET | `/api/demo` | Si el modo demo está activo y sus incidentes de ejemplo |
 
 ## Verificación
 
