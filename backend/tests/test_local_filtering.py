@@ -1,5 +1,9 @@
 """Local noise filter (services/local_filtering.py).
 
+The filter's output decides whether the model is called, gives the local severity that
+is logged, and is the input of the cache lookup. The model itself always receives the
+whole log, with secrets masked (see test_model_receives_the_whole_log).
+
 Two kinds of tests:
 - Characterization: they pin what the filter does today on the example and demo logs,
   so a later change that alters what reaches the model shows up as a failure.
@@ -9,6 +13,7 @@ Two kinds of tests:
 All logs are fictional.
 """
 import glob
+import importlib
 import json
 import os
 import re
@@ -147,6 +152,49 @@ def test_info_only_log_skips_the_model():
     assert should_call_llm is False
 
 
+# --- What reaches the model -----------------------------------------------------------
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_model_receives_the_whole_log(tmp_path, monkeypatch, stream):
+    """INFO lines, precise timestamps and UUIDs are only removed from the filter's copy."""
+    monkeypatch.setenv("DATABASE_URL", "")
+    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "t.db"))
+    monkeypatch.setenv("DEMO_MODE", "false")
+    for name in [m for m in sys.modules if m in ("config", "app") or m.startswith(("models", "routes", "services"))]:
+        del sys.modules[name]
+    app_module = importlib.import_module("app")
+    app_module.limiter.enabled = False
+    import routes.analyze as analyze_route
+
+    seen = []
+    postmortem = {"title": "Checkout errors", "severity": "P1", "summary": "s"}
+
+    def fake_analyze(content, language="es"):
+        seen.append(content)
+        return postmortem
+
+    def fake_stream(content, language="es"):
+        seen.append(content)
+        yield json.dumps({"status": "complete", "postmortem": postmortem})
+
+    monkeypatch.setattr(analyze_route, "analyze_logs", fake_analyze)
+    monkeypatch.setattr(analyze_route, "analyze_logs_stream", fake_stream)
+    logs = "\n".join([
+        "2026-09-14T03:00:08.102Z INFO [orders-api] request 123e4567-e89b-12d3-a456-426614174000 started",
+        "2026-09-14T03:00:09.415Z ERROR [orders-api] POST /api/checkout 500",
+        "2026-09-14T03:00:09.877Z ERROR [orders-api] POST /api/checkout 500",
+    ])
+
+    resp = app_module.app.test_client().post(
+        "/api/analyze", json={"content": logs, "stream": stream},
+        headers={"X-Client-Id": "alice-0000000000000000"},
+    )
+    resp.get_data()
+
+    assert resp.status_code == 200
+    assert seen == [logs]
+
+
 # --- Known bugs (fail today) ----------------------------------------------------------
 
 @pytest.mark.parametrize("line,kept", [
@@ -163,12 +211,6 @@ def test_info_only_log_skips_the_model():
 ])
 def test_noise_is_decided_by_the_first_level(line, kept):
     assert (LocalFilter.filter_noise(line) == line) is kept
-
-
-@pytest.mark.xfail(strict=True, reason="timestamps with fractions are erased before the model")
-def test_precise_timestamp_reaches_the_model():
-    line = "2026-09-14T03:00:09.415Z ERROR [orders-api] POST /api/checkout 500"
-    assert "03:00:09" in LocalFilter.clean(line)
 
 
 @pytest.mark.xfail(strict=True, reason="substring match: ROOM contains OOM, SKILLED contains KILLED")
