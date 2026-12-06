@@ -158,7 +158,7 @@ export function HomePage() {
           name: 'Postmortem.ai',
           description: t('home.metaDescription'),
           applicationCategory: 'DeveloperApplication',
-          url: 'https://postmortem-ai.xyz',
+          url: window.location.origin,
         })}</script>
       </Helmet>
 
