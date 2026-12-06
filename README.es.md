@@ -141,7 +141,16 @@ Las contribuciones son bienvenidas, en español o en inglés. Empieza por [CONTR
 
 ## Despliegue
 
-El proyecto se desarrolló para la Hackathon CubePath 2026 de [midudev](https://github.com/midudev) × CubePath y estuvo desplegado en un VPS con Docker, Nginx y PostgreSQL. Hoy vive solo en este repositorio; `deploy/setup.sh` documenta cómo levantarlo en un VPS propio.
+El proyecto se desarrolló para la Hackathon CubePath 2026 de [midudev](https://github.com/midudev) × CubePath y estuvo desplegado en un VPS con Docker, Nginx y PostgreSQL. `deploy/setup.sh` documenta cómo levantarlo en un VPS propio.
+
+**Demo pública en Render (gratis).** [render.yaml](render.yaml) despliega la imagen Docker en [modo demo](#modo-demo-sin-clave-de-api), sin claves de API: en [dashboard.render.com](https://dashboard.render.com) elige **New → Blueprint** y selecciona este repositorio. El plan gratuito se duerme tras 15 minutos sin visitas (la siguiente tarda alrededor de un minuto) y el historial se reinicia en cada despliegue, porque SQLite vive en el disco de la instancia.
+
+Para levantar la misma imagen en local:
+
+```bash
+docker build -t postmortem-ai .
+docker run -p 8080:5000 -e DEMO_MODE=true postmortem-ai    # http://localhost:8080
+```
 
 ```
 Internet → Nginx (TLS) → Docker
