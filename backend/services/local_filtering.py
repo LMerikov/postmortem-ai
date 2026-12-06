@@ -19,6 +19,20 @@ class LocalFilter:
     NOISE_LEVELS = ['[INFO]', '[DEBUG]', '[TRACE]', ' INFO ', ' DEBUG ', ' TRACE ',
                     'INFO:', 'DEBUG:', 'TRACE:']
 
+    # Niveles que hay que conservar. Si uno aparece antes que el nivel de ruido,
+    # el nivel de la línea es este y el "INFO" de después es parte del mensaje.
+    SIGNAL_LEVEL = re.compile(r'\b(?:ERROR|WARN|WARNING|FATAL|CRITICAL)\b')
+
+    @classmethod
+    def is_noise_line(cls, line: str) -> bool:
+        """True si el primer nivel que aparece en la línea es INFO, DEBUG o TRACE."""
+        positions = [line.find(lvl) for lvl in cls.NOISE_LEVELS]
+        noise_at = min((p for p in positions if p >= 0), default=-1)
+        if noise_at < 0:
+            return False
+        signal = cls.SIGNAL_LEVEL.search(line)
+        return signal is None or noise_at < signal.start()
+
     @classmethod
     def clean(cls, content: str) -> str:
         """Elimina hashes, UUIDs, direcciones de memoria del contenido."""
@@ -33,7 +47,7 @@ class LocalFilter:
         filtered = []
         for line in lines:
             # Saltar líneas de ruido (INFO/DEBUG/TRACE)
-            if any(lvl in line for lvl in cls.NOISE_LEVELS):
+            if cls.is_noise_line(line):
                 continue
             # Truncar líneas muy largas (stack traces verbosos)
             if len(line) > 300:

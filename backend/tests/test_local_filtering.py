@@ -149,10 +149,20 @@ def test_info_only_log_skips_the_model():
 
 # --- Known bugs (fail today) ----------------------------------------------------------
 
-@pytest.mark.xfail(strict=True, reason="a line is dropped if INFO appears anywhere in it")
-def test_error_line_mentioning_info_is_kept():
-    line = "2026-01-01 12:00:01 ERROR payment failed: upstream INFO: retry exhausted"
-    assert "payment failed" in LocalFilter.filter_noise(line)
+@pytest.mark.parametrize("line,kept", [
+    # The line's level comes first; a later INFO/DEBUG is part of the message.
+    ("2026-01-01 12:00:01 ERROR payment failed: upstream INFO: retry exhausted", True),
+    ("2026-01-01 12:00:01 [WARN] cache returned [DEBUG] payload", True),
+    ("FATAL worker died, last TRACE: none", True),
+    # A noise level that comes first still wins, as before.
+    ("2026-01-01 12:00:01 INFO request ok", False),
+    ("2026-01-01 12:00:01 [DEBUG] retrying after ERROR 500", False),
+    ("INFO: user opened the WARNING page", False),
+    # No level at all: kept, as before.
+    ("connection pool exhausted", True),
+])
+def test_noise_is_decided_by_the_first_level(line, kept):
+    assert (LocalFilter.filter_noise(line) == line) is kept
 
 
 @pytest.mark.xfail(strict=True, reason="timestamps with fractions are erased before the model")
