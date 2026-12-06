@@ -8,9 +8,9 @@ export_bp = Blueprint("export", __name__)
 logger = logging.getLogger(__name__)
 
 
-def _get_created_at(postmortem: dict) -> str | None:
+def _get_created_at(postmortem: dict, postmortem_id: str | None = None) -> str | None:
     """Obtiene la hora real de creación desde la BD usando el ID del postmortem."""
-    postmortem_id = postmortem.get("id")
+    postmortem_id = postmortem_id or postmortem.get("id")
     if not postmortem_id:
         return None
     try:
@@ -29,7 +29,9 @@ def export_markdown():
     if not postmortem:
         return jsonify({"error": "postmortem data required"}), 400
     try:
-        md = generate_markdown(postmortem)
+        created_at = _get_created_at(postmortem, data.get("postmortem_id"))
+        timezone_name = data.get("timezone", "UTC")
+        md = generate_markdown(postmortem, created_at=created_at, timezone_name=timezone_name)
         filename = postmortem.get("title", "postmortem").replace(" ", "_").lower()[:50]
         return Response(
             md,

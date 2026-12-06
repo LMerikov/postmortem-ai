@@ -230,7 +230,7 @@ export function PostmortemView({ postmortem = null, showExport = true, idPrefix 
                 </div>
               )}
             </div>
-            {showExport && <ExportButtons postmortem={postmortem} severity={sev} />}
+            {showExport && <ExportButtons postmortem={postmortem} postmortemId={id} severity={sev} />}
           </div>
         </div>
         <figure className="hidden min-w-0 space-y-2 lg:block">
@@ -311,7 +311,7 @@ export function PostmortemView({ postmortem = null, showExport = true, idPrefix 
 
       <div className="space-y-6 border-t border-line/50 pt-6">
         <ReviewClose incidentId={id} />
-        {showExport && <ExportButtons postmortem={postmortem} severity={sev} alwaysOpen />}
+        {showExport && <ExportButtons postmortem={postmortem} postmortemId={id} severity={sev} alwaysOpen />}
       </div>
     </article>
   )

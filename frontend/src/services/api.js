@@ -158,11 +158,12 @@ function triggerDownload(url, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 100)
 }
 
-export async function exportMarkdown(postmortem) {
+export async function exportMarkdown(postmortem, postmortemId) {
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
   const res = await apiFetch(`${BASE}/export/markdown`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ postmortem }),
+    body: JSON.stringify({ postmortem, timezone, postmortem_id: postmortemId || undefined }),
   })
   if (!res.ok) throw new Error('Error al exportar')
   const blob = await res.blob()
