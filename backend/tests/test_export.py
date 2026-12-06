@@ -1,3 +1,9 @@
+import sys
+from datetime import datetime
+
+import pytest
+from flask import Flask
+
 from services.export_labels import value_or_no_data
 from services.markdown_generator import generate_markdown
 from services.pdf_generator import generate_pdf
@@ -37,6 +43,117 @@ def test_markdown_is_in_spanish_without_old_domain():
     for label in ("Baja", "Aviso", "ALTA"):
         assert label in md
     assert "Responsable: por asignar" in md
+
+
+@pytest.fixture
+def sqlite_export_routes(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", "")
+    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "history.db"))
+    monkeypatch.setattr("dotenv.load_dotenv", lambda: False)
+
+    # The model selects its database on import and the routes bind its functions.
+    # Reload the parent packages too, so their cached attributes stay isolated.
+    module_names = ("config", "models", "models.postmortem", "routes", "routes.export", "routes.history")
+    previous_modules = {name: sys.modules.pop(name) for name in module_names if name in sys.modules}
+    try:
+        from models import postmortem
+        from routes import export, history
+
+        yield postmortem, export, history
+    finally:
+        for name in module_names:
+            sys.modules.pop(name, None)
+        sys.modules.update(previous_modules)
+
+
+@pytest.mark.parametrize(
+    ("timezone_field", "expected"),
+    [
+        ({"timezone": "America/Toronto"}, "2026-07-03 21:30 (UTC-04:00)"),
+        ({"timezone": "Asia/Kathmandu"}, "2026-07-04 07:15 (UTC+05:45)"),
+        ({}, "2026-07-04 01:30 (UTC+00:00)"),
+        ({"timezone": "Invalid/Zone"}, "2026-07-04 01:30 UTC"),
+    ],
+)
+def test_markdown_export_uses_stored_creation_time(sqlite_export_routes, monkeypatch, timezone_field, expected):
+    _, export, _ = sqlite_export_routes
+    records = {"stored-id": {"created_at": "2026-07-04T01:30:00Z"}}
+    monkeypatch.setattr(export, "get_postmortem_by_id", records.get)
+    app = Flask(__name__)
+    app.register_blueprint(export.export_bp)
+
+    response = app.test_client().post("/api/export/markdown", json={
+        "postmortem": {**POSTMORTEM, "id": "stored-id"},
+        **timezone_field,
+    })
+
+    assert response.status_code == 200
+    assert response.mimetype == "text/markdown"
+    assert f"**Generado:** {expected}  " in response.get_data(as_text=True)
+
+
+def test_markdown_export_uses_id_from_saved_history_result(sqlite_export_routes, monkeypatch):
+    from services import export_time
+
+    postmortem, export, history = sqlite_export_routes
+
+    class SavedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 7, 4, 1, 30, tzinfo=tz)
+
+    class ExportDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 7, 5, 12, 0, tzinfo=tz)
+
+    monkeypatch.setattr(postmortem, "datetime", SavedDatetime)
+    monkeypatch.setattr(export_time, "datetime", ExportDatetime)
+    postmortem.init_db()
+    record_id = postmortem.save_postmortem(POSTMORTEM)
+
+    app = Flask(__name__)
+    app.register_blueprint(history.history_bp)
+    app.register_blueprint(export.export_bp)
+    client = app.test_client()
+
+    history_response = client.get(f"/api/postmortems/{record_id}")
+    assert history_response.status_code == 200
+    saved = history_response.get_json()
+    assert saved["id"] == record_id
+    assert saved["data"] == POSTMORTEM
+
+    response = client.post("/api/export/markdown", json={
+        "postmortem": saved["data"],
+        "postmortem_id": saved["id"],
+        "timezone": "America/Toronto",
+    })
+
+    assert response.status_code == 200
+    assert "**Generado:** 2026-07-03 21:30 (UTC-04:00)  " in response.get_data(as_text=True)
+
+
+def test_markdown_export_without_stored_time_uses_local_export_time(sqlite_export_routes, monkeypatch):
+    from services import export_time
+
+    _, export, _ = sqlite_export_routes
+
+    class FrozenDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 1, 15, 3, 30, tzinfo=tz)
+
+    monkeypatch.setattr(export_time, "datetime", FrozenDatetime)
+    app = Flask(__name__)
+    app.register_blueprint(export.export_bp)
+
+    response = app.test_client().post("/api/export/markdown", json={
+        "postmortem": POSTMORTEM,
+        "timezone": "America/Toronto",
+    })
+
+    assert response.status_code == 200
+    assert "**Generado:** 2026-01-14 22:30 (UTC-05:00)  " in response.get_data(as_text=True)
 
 
 def test_pdf_still_builds():
