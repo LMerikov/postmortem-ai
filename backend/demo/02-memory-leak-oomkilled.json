@@ -1,0 +1,272 @@
+{
+  "logs": "2026-09-20 14:02:10 INFO  [deploy] Rolled out search-service v3.8.0 (image sha 9be1c2) to 6 replicas\n2026-09-20 14:02:44 INFO  [search-service] Cache warmup complete, entries=12000 heap_used=410MB heap_limit=1536MB\n2026-09-20 15:10:03 INFO  [search-service] heap_used=780MB gc_pause_p99=48ms\n2026-09-20 16:22:51 WARN  [search-service] heap_used=1190MB gc_pause_p99=310ms (old-gen 87%)\n2026-09-20 16:41:17 WARN  [search-service] Full GC took 2.4s, reclaimed 12MB\n2026-09-20 16:41:20 ERROR [api-gateway] upstream search-service timeout after 2000ms GET /search?q=zapatillas\n2026-09-20 16:44:02 ERROR [search-service] java.lang.OutOfMemoryError: Java heap space\n        at com.acme.search.QueryCache.put(QueryCache.java:88)\n        at com.acme.search.SearchController.search(SearchController.java:142)\n2026-09-20 16:44:03 WARN  [kubelet] search-service-5d8b-2hqzt container \"app\" OOMKilled (exit code 137), restarting\n2026-09-20 16:44:41 WARN  [kubelet] search-service-5d8b-7mnc1 container \"app\" OOMKilled (exit code 137), restarting\n2026-09-20 16:45:10 ERROR [api-gateway] 503 Service Unavailable GET /search - no healthy upstream (healthy=1/6)\n2026-09-20 16:45:30 WARN  [alertmanager] FIRING SearchAvailabilityLow availability=41%\n2026-09-20 16:51:12 INFO  [ops] Heap dump: QueryCache holds 2.1M entries, no eviction since v3.8.0 (maxSize config ignored)\n2026-09-20 16:55:40 INFO  [deploy] Rolled back search-service to v3.7.4\n2026-09-20 16:58:02 INFO  [search-service] heap_used=420MB gc_pause_p99=35ms\n2026-09-20 17:00:00 INFO  [alertmanager] RESOLVED SearchAvailabilityLow availability=99.9%",
+  "postmortem": {
+    "es": {
+      "action_items": [
+        {
+          "description": "Actualizar la configuración de QueryCache para habilitar maxSize y política de evicción",
+          "owner": "Equipo de backend",
+          "priority": "HIGH"
+        },
+        {
+          "description": "Definir requests y limits de memoria en la spec del deployment de search-service",
+          "owner": "Equipo de SRE",
+          "priority": "HIGH"
+        },
+        {
+          "description": "Implementar circuit breaker y timeout interno en search-service para proteger api-gateway",
+          "owner": "Equipo de backend",
+          "priority": "MEDIUM"
+        }
+      ],
+      "actions_taken": [
+        "Ninguna acción de mitigación registrada en los logs"
+      ],
+      "attack_analysis": {
+        "attempt_count": 1,
+        "pattern": "Solicitud única que desencadenó timeout tras OOM",
+        "time_window": "1 segundo"
+      },
+      "confidence_level": "92%",
+      "context": {
+        "endpoint": "/search",
+        "origin": "No identificado",
+        "parameters": "q=zapatillas"
+      },
+      "design_issues": [
+        "Caché sin política de evicción (maxSize ignorado)",
+        "Falta de circuit breaker y timeout interno en search-service para evitar que peticiones bloqueen cuando el heap está saturado",
+        "Sin límites de memoria (requests/limits) adecuados en la especificación del pod"
+      ],
+      "error_classification": {
+        "name": "OutOfMemoryError",
+        "type": "Performance"
+      },
+      "evidence_lines": [
+        "2026-09-20 14:02:10 INFO  [deploy] Rolled out search-service v3.8.0 (image sha 9be1c2) to 6 replicas",
+        "2026-09-20 16:22:51 WARN  [search-service] heap_used=1190MB gc_pause_p99=310ms (old-gen 87%)",
+        "2026-09-20 16:44:02 ERROR [search-service] java.lang.OutOfMemoryError: Java heap space",
+        "2026-09-20 16:45:10 ERROR [api-gateway] 503 Service Unavailable GET /search - no healthy upstream (healthy=1/6)",
+        "2026-09-20 16:55:40 INFO  [deploy] Rolled back search-service to v3.7.4"
+      ],
+      "impact": {
+        "duration": "18 minutos 40 segundos",
+        "revenue_impact": "Unknown",
+        "services_affected": [
+          "search-service",
+          "api-gateway",
+          "alertmanager"
+        ],
+        "users_affected": "1"
+      },
+      "language": "es",
+      "lessons_learned": [
+        "Los cambios de configuración que afectan al comportamiento de la caché deben ser validados con pruebas de carga antes del despliegue",
+        "Los límites de recursos y circuit breakers son críticos para evitar cascadas de OOM en servicios críticos"
+      ],
+      "monitoring_recommendations": [
+        "p99 GC pause time <100ms para search-service",
+        "heap_used < 80% del heap_limit",
+        "tasa de OOMKilled < 0.1%",
+        "availability de /search > 99.9%"
+      ],
+      "root_cause": "TRIGGER INICIAL: Deploy de search-service v3.8.0 con configuración de caché que ignoró el parámetro maxSize, impidiendo la expulsión de entradas. CASCADA: Crecimiento descontrolado del QueryCache → heap_used > 1.1GB → pausas de GC muy largas (p99 310ms) → Full GC de 2.4s sin liberar memoria → OutOfMemoryError en QueryCache.put → pod OOMKilled → api-gateway timeout → 503 y caída de disponibilidad. EVIDENCIA: [\"2026-09-20 14:02:10 INFO  [deploy] Rolled out search-service v3.8.0 (image sha 9be1c2) to 6 replicas\",\"2026-09-20 16:22:51 WARN  [search-service] heap_used=1190MB gc_pause_p99=310ms (old-gen 87%)\",\"2026-09-20 16:44:02 ERROR [search-service] java.lang.OutOfMemoryError: Java heap space\",\"2026-09-20 16:45:10 ERROR [api-gateway] 503 Service Unavailable GET /search - no healthy upstream (healthy=1/6)\",\"2026-09-20 16:55:40 INFO  [deploy] Rolled back search-service to v3.7.4\"]\nCONCLUSIÓN: La falta de límite de tamaño de caché y la ausencia de circuit breaker/timeout interno permitieron que el crecimiento de la caché agotara la memoria del proceso, propagándose a nivel de pod y afectando al api-gateway.",
+      "security_assessment": {
+        "details": "Sin indicios de ataque",
+        "detected": "no"
+      },
+      "severity": "P1",
+      "sre_metrics": {
+        "error_rates": "Tasa de 5xx en api-gateway <0.5%",
+        "external_apis": "No aplica",
+        "latency_percentiles": "p95 latency /search <200ms, p99 <500ms",
+        "resource_utilization": "heap_used p99 < 80% del heap_limit, GC pause p99 <100ms"
+      },
+      "summary": "Una actualización a search-service v3.8.0 introdujo una configuración de caché que ignoró el límite máximo de entradas, provocando un crecimiento descontrolado del heap y un OutOfMemoryError. El fallo provocó la muerte de los pods, timeout en api-gateway y una caída del 58% en la disponibilidad del endpoint /search hasta que se realizó rollback a v3.7.4.",
+      "technical_fix": {
+        "definitive": "Corregir la configuración del QueryCache para respetar maxSize, añadir política de evicción, establecer límites de memoria en el pod y agregar circuit breaker con timeout interno en search-service",
+        "immediate": "Escalar temporalmente los pods de search-service y forzar un restart para liberar heap"
+      },
+      "timeline": [
+        {
+          "event": "Rolled out search-service v3.8.0 to 6 replicas",
+          "time": "14:02:10",
+          "type": "action"
+        },
+        {
+          "event": "WARN heap_used=1190MB gc_pause_p99=310ms (old-gen 87%)",
+          "time": "16:22:51",
+          "type": "warning"
+        },
+        {
+          "event": "ERROR api-gateway upstream search-service timeout after 2000ms GET /search?q=zapatillas",
+          "time": "16:41:20",
+          "type": "error"
+        },
+        {
+          "event": "ERROR search-service java.lang.OutOfMemoryError: Java heap space",
+          "time": "16:44:02",
+          "type": "error"
+        },
+        {
+          "event": "WARN kubelet container OOMKilled, restarting pod search-service-5d8b-2hqzt",
+          "time": "16:44:03",
+          "type": "action"
+        },
+        {
+          "event": "ERROR api-gateway 503 Service Unavailable GET /search - no healthy upstream (healthy=1/6)",
+          "time": "16:45:10",
+          "type": "error"
+        },
+        {
+          "event": "INFO deploy rolled back search-service to v3.7.4",
+          "time": "16:55:40",
+          "type": "action"
+        },
+        {
+          "event": "RESOLVED alert SearchAvailabilityLow availability=99.9%",
+          "time": "17:00:00",
+          "type": "resolution"
+        }
+      ],
+      "title": "Interrupción del servicio de búsqueda por OOM en search-service v3.8.0"
+    },
+    "en": {
+      "action_items": [
+        {
+          "description": "Re‑enable QueryCache eviction policy and verify maxSize enforcement in v3.8.0",
+          "owner": "Search Service Team",
+          "priority": "HIGH"
+        },
+        {
+          "description": "Add heap usage threshold alerts (e.g., >90% usage) for search-service",
+          "owner": "Observability Team",
+          "priority": "HIGH"
+        },
+        {
+          "description": "Implement circuit breaker and timeout logic in api-gateway for search-service upstream calls",
+          "owner": "API Gateway Team",
+          "priority": "MEDIUM"
+        }
+      ],
+      "actions_taken": [
+        "Rolled back search-service to v3.7.4",
+        "Restarted healthy replicas via kubelet",
+        "Resolved SearchAvailabilityLow alert"
+      ],
+      "attack_analysis": {
+        "attempt_count": 0,
+        "pattern": "No signs of attack",
+        "time_window": "Not applicable"
+      },
+      "confidence_level": "90%",
+      "context": {
+        "endpoint": "/search",
+        "origin": "api-gateway",
+        "parameters": "q=zapatillas"
+      },
+      "design_issues": [
+        "Missing eviction enforcement for QueryCache allows unbounded memory growth",
+        "No circuit breaker or timeout handling for search-service upstream calls in api-gateway",
+        "Lack of alerting on heap usage thresholds prior to OOM"
+      ],
+      "error_classification": {
+        "name": "OutOfMemoryError",
+        "type": "Infrastructure"
+      },
+      "evidence_lines": [
+        "2026-09-20 16:44:02 ERROR [search-service] java.lang.OutOfMemoryError: Java heap space",
+        "2026-09-20 16:55:40 INFO  [ops] Heap dump: QueryCache holds 2.1M entries, no eviction since v3.8.0 (maxSize config ignored)",
+        "2026-09-20 16:41:20 ERROR [api-gateway] upstream search-service timeout after 2000ms GET /search?q=zapatillas",
+        "2026-09-20 16:45:10 ERROR [api-gateway] 503 Service Unavailable GET /search - no healthy upstream (healthy=1/6)",
+        "2026-09-20 16:44:03 WARN  [kubelet] search-service-5d8b-2hqzt container \"app\" OOMKilled (exit code 137), restarting"
+      ],
+      "impact": {
+        "duration": "18 minutes 40 seconds",
+        "revenue_impact": "Unknown",
+        "services_affected": [
+          "search-service",
+          "api-gateway"
+        ],
+        "users_affected": "Not identified"
+      },
+      "language": "en",
+      "lessons_learned": [
+        "Configuration changes that affect cache eviction must be validated before deployment",
+        "Unbounded cache growth can lead to OOM and cascade failures across dependent services",
+        "Automated alerts on heap usage thresholds can provide early warning before OOM occurs"
+      ],
+      "monitoring_recommendations": [
+        "Heap usage % with alert at 90%",
+        "QueryCache size metric with alert if >1M entries",
+        "api-gateway upstream latency p95 > 2000ms triggers alert",
+        "Circuit breaker health status for search-service"
+      ],
+      "root_cause": "TRIGGER: Deployment of search-service v3.8.0 introduced a configuration change where the QueryCache maxSize setting was ignored, allowing the cache to grow unbounded. CASCADE: The unbounded cache caused heap usage to rise from 780MB to 1190MB, triggering frequent GC pauses and eventually a java.lang.OutOfMemoryError. The OOM killed the container, reducing healthy replicas to 1/6, which caused the API gateway to time out and return 503 errors. EVIDENCE: \"16:44:02 ERROR [search-service] java.lang.OutOfMemoryError: Java heap space\"; \"16:55:40 INFO  [ops] Heap dump: QueryCache holds 2.1M entries, no eviction since v3.8.0 (maxSize config ignored)\". CONCLUSION: The root cause was the failure to enforce the QueryCache eviction policy, leading to memory exhaustion and cascading service outages.",
+      "security_assessment": {
+        "details": "No signs of attack",
+        "detected": "no"
+      },
+      "severity": "P1",
+      "sre_metrics": {
+        "error_rates": "Timeout rate: <0.5%, 5xx rate: <0.2%",
+        "external_apis": "No external APIs involved",
+        "latency_percentiles": "p95: <2000ms, p99: <4000ms for /search",
+        "resource_utilization": "DB query time p99 < 50ms, search-service heap usage < 90% of limit"
+      },
+      "summary": "A recent deployment of search-service v3.8.0 triggered an unbounded cache growth that exhausted the JVM heap, causing OOM kills and cascading timeouts in the API gateway. The incident was resolved by rolling back to v3.7.4 and restoring healthy replicas.",
+      "technical_fix": {
+        "definitive": "Re-enable QueryCache maxSize eviction, add heap usage alerts, and implement a circuit breaker in api-gateway for search-service",
+        "immediate": "Rollback search-service to v3.7.4 and restart healthy replicas"
+      },
+      "timeline": [
+        {
+          "event": "Rolled out search-service v3.8.0 to 6 replicas",
+          "time": "14:02:10",
+          "type": "info"
+        },
+        {
+          "event": "api-gateway timeout after 2000ms GET /search?q=zapatillas",
+          "time": "16:41:20",
+          "type": "error"
+        },
+        {
+          "event": "search-service java.lang.OutOfMemoryError: Java heap space",
+          "time": "16:44:02",
+          "type": "error"
+        },
+        {
+          "event": "kubelet OOMKilled (exit code 137), restarting container",
+          "time": "16:44:03",
+          "type": "action"
+        },
+        {
+          "event": "api-gateway 503 Service Unavailable GET /search - no healthy upstream (healthy=1/6)",
+          "time": "16:45:10",
+          "type": "error"
+        },
+        {
+          "event": "alertmanager FIRING SearchAvailabilityLow availability=41%",
+          "time": "16:45:30",
+          "type": "warning"
+        },
+        {
+          "event": "ops Heap dump: QueryCache holds 2.1M entries, no eviction since v3.8.0 (maxSize config ignored)",
+          "time": "16:55:40",
+          "type": "info"
+        },
+        {
+          "event": "deploy Rolled back search-service to v3.7.4",
+          "time": "16:55:40",
+          "type": "action"
+        },
+        {
+          "event": "alertmanager RESOLVED SearchAvailabilityLow availability=99.9%",
+          "time": "17:00:00",
+          "type": "resolution"
+        }
+      ],
+      "title": "Search Service Out-of-Memory and API Gateway Timeout"
+    }
+  }
+}

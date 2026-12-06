@@ -12,6 +12,7 @@ from models.postmortem import init_db
 from routes.analyze import analyze_bp
 from routes.history import history_bp
 from routes.export import export_bp
+from routes.demo import demo_bp
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +44,7 @@ limiter = Limiter(
 app.register_blueprint(analyze_bp)
 app.register_blueprint(history_bp)
 app.register_blueprint(export_bp)
+app.register_blueprint(demo_bp)
 
 
 def _set_no_store(response):
@@ -76,6 +78,7 @@ def add_security_headers(response):
 def health():
     return jsonify({
         "status": "ok",
+        "demo": Config.DEMO_MODE,
         "primary": {"provider": "groq", "model": Config.GROQ_MODEL} if Config.GROQ_API_KEY else None,
         "fallback": {"provider": "anthropic", "model": Config.CLAUDE_MODEL} if Config.ANTHROPIC_API_KEY else None,
     })

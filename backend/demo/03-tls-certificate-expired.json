@@ -1,0 +1,295 @@
+{
+  "logs": "2026-10-01T00:00:01Z INFO  [cert-checker] api.example.com certificate expires in 0 days (notAfter=2026-10-01T00:00:00Z)\n2026-10-01T00:00:03Z ERROR [mobile-app-ios] NSURLErrorDomain -1202: The certificate for this server is invalid (api.example.com)\n2026-10-01T00:00:05Z ERROR [partner-webhooks] x509: certificate has expired or is not yet valid: current time 2026-10-01T00:00:05Z is after 2026-10-01T00:00:00Z\n2026-10-01T00:00:09Z WARN  [ingress-nginx] SSL handshake failed for 4,812 clients in last 60s\n2026-10-01T00:02:30Z WARN  [cert-manager] Certificate api-example-tls: renewal failed 14 times since 2026-09-01: ACME DNS-01 challenge failed: Route53 AccessDenied for role cert-manager-dns\n2026-10-01T00:05:00Z WARN  [alertmanager] FIRING ApiSuccessRateLow success_rate=12%\n2026-10-01T00:11:42Z INFO  [ops] On-call confirms expired certificate on api.example.com\n2026-10-01T00:19:10Z INFO  [ops] Restored IAM policy route53:ChangeResourceRecordSets for cert-manager-dns (removed by terraform PR #2231 on 2026-08-30)\n2026-10-01T00:21:55Z INFO  [cert-manager] Certificate api-example-tls issued, notAfter=2026-12-30T00:21:00Z\n2026-10-01T00:22:30Z INFO  [ingress-nginx] Reloaded TLS secret api-example-tls\n2026-10-01T00:25:00Z INFO  [alertmanager] RESOLVED ApiSuccessRateLow success_rate=99.7%",
+  "postmortem": {
+    "es": {
+      "action_items": [
+        {
+          "description": "Implementar pruebas de integración que verifiquen que los roles IAM necesarios para cert-manager no sean removidos en despliegues de Terraform",
+          "owner": "Equipo de Infraestructura / DevOps",
+          "priority": "HIGH"
+        },
+        {
+          "description": "Configurar alertas de expiración de certificados con umbral de 7 días antes del vencimiento",
+          "owner": "Equipo de SRE",
+          "priority": "MEDIUM"
+        },
+        {
+          "description": "Añadir circuit breaker en ingress-nginx para servir un certificado de fallback en caso de expiración",
+          "owner": "Equipo de Plataforma",
+          "priority": "MEDIUM"
+        }
+      ],
+      "actions_taken": [
+        "Restaurada política IAM route53:ChangeResourceRecordSets para cert-manager-dns",
+        "cert-manager emitió nuevo certificado",
+        "ingress-nginx recargó el secret TLS"
+      ],
+      "attack_analysis": {
+        "attempt_count": 0,
+        "pattern": "Sin indicios de ataque",
+        "time_window": "N/A"
+      },
+      "confidence_level": "92%",
+      "context": {
+        "endpoint": "api.example.com",
+        "origin": "No identificado",
+        "parameters": "No identificado"
+      },
+      "design_issues": [
+        "Falta de validación de cambios de IAM en pipelines de Terraform (no hay pruebas que impidan remover permisos críticos)",
+        "Ausencia de mecanismo de fallback o alerta temprana antes de la expiración del certificado (solo se detectó al expirar)",
+        "Sin circuit breaker para manejar certificados expirados en ingress-nginx, lo que provocó errores masivos de handshake"
+      ],
+      "error_classification": {
+        "name": "CertificateExpired",
+        "type": "Infrastructure"
+      },
+      "evidence_lines": [
+        "2026-10-01T00:00:01Z INFO  [cert-checker] api.example.com certificate expires in 0 days (notAfter=2026-10-01T00:00:00Z)",
+        "2026-10-01T00:02:30Z WARN  [cert-manager] Certificate api-example-tls: renewal failed 14 times since 2026-09-01: ACME DNS-01 challenge failed: Route53 AccessDenied for role cert-manager-dns",
+        "2026-10-01T00:00:09Z WARN  [ingress-nginx] SSL handshake failed for 4,812 clients in last 60s",
+        "2026-10-01T00:19:10Z INFO  [ops] Restored IAM policy route53:ChangeResourceRecordSets for cert-manager-dns (removed by terraform PR #2231 on 2026-08-30)",
+        "2026-10-01T00:21:55Z INFO  [cert-manager] Certificate api-example-tls issued, notAfter=2026-12-30T00:21:00Z"
+      ],
+      "impact": {
+        "duration": "24 minutos 57 segundos",
+        "revenue_impact": "Unknown",
+        "services_affected": [
+          "api.example.com",
+          "mobile-app-ios",
+          "partner-webhooks",
+          "ingress-nginx"
+        ],
+        "users_affected": "4,812"
+      },
+      "language": "es",
+      "lessons_learned": [
+        "Los cambios de permisos IAM deben revisarse cuidadosamente y contar con pruebas automatizadas",
+        "Confiar únicamente en la detección post‑expiración es insuficiente; se requieren alertas proactivas"
+      ],
+      "monitoring_recommendations": [
+        "Metric: cert-manager_certificate_renewal_success_total – alertar si < 1 en 24h",
+        "Metric: ingress_nginx_ssl_handshake_errors_total – umbral > 100 en 5m",
+        "Metric: api_success_rate – umbral < 95% en 5m"
+      ],
+      "root_cause": "TRIGGER INICIAL: Eliminación de la política IAM route53:ChangeResourceRecordSets para el rol cert-manager-dns mediante el PR de Terraform #2231 el 2026-08-30. CASCADA: La falta de permiso impide que cert-manager complete el desafío ACME DNS-01 → renovación del certificado falla repetidamente → el certificado expira a las 00:00:00Z → ingress-nginx no puede establecer handshakes TLS → 4,812 clientes reciben errores SSL → caída del success_rate de la API al 12% → alerta de rendimiento. EVIDENCIA: [2026-10-01T00:02:30Z WARN  cert-manager] \"renewal failed ... Route53 AccessDenied for role cert-manager-dns\"; [2026-10-01T00:00:01Z INFO cert-checker] \"certificate expires in 0 days\"; [2026-10-01T00:00:09Z WARN ingress-nginx] \"SSL handshake failed for 4,812 clients\". CONCLUSIÓN: La causa raíz es la eliminación inadvertida de la política IAM necesaria para la renovación automática del certificado, lo que dejó al sistema sin mecanismo de renovación y provocó la expiración del certificado.",
+      "security_assessment": {
+        "details": "Sin indicios de ataque; la causa fue una configuración errónea de IAM",
+        "detected": "no"
+      },
+      "severity": "P1",
+      "sre_metrics": {
+        "error_rates": "API 5xx error rate <0.5%, SSL handshake error rate <0.1% del total de requests",
+        "external_apis": "No aplica",
+        "latency_percentiles": "No aplica",
+        "resource_utilization": "No aplica"
+      },
+      "summary": "El certificado TLS de api.example.com expiró debido a la falta de permisos de Route53 para el rol cert-manager-dns, provocando fallos de handshake SSL para miles de clientes y una caída del ratio de éxito de la API. La restauración manual de la política IAM y la re‑emisión del certificado resolvieron el incidente.",
+      "technical_fix": {
+        "definitive": "Agregar validaciones en los pipelines de Terraform que impidan la eliminación de permisos críticos para cert-manager y habilitar alertas de expiración de certificados con margen de al menos 7 días",
+        "immediate": "Restaurar la política IAM route53:ChangeResourceRecordSets para el rol cert-manager-dns"
+      },
+      "timeline": [
+        {
+          "event": "cert-checker detecta que el certificado expira en 0 días (notAfter=2026-10-01T00:00:00Z)",
+          "time": "00:00:01",
+          "type": "info"
+        },
+        {
+          "event": "mobile-app-ios recibe NSURLErrorDomain -1202: certificado inválido",
+          "time": "00:00:03",
+          "type": "error"
+        },
+        {
+          "event": "partner-webhooks reporta x509: certificate has expired or is not yet valid",
+          "time": "00:00:05",
+          "type": "error"
+        },
+        {
+          "event": "ingress-nginx advierte SSL handshake failed para 4,812 clientes en los últimos 60s",
+          "time": "00:00:09",
+          "type": "warning"
+        },
+        {
+          "event": "cert-manager registra que la renovación del certificado ha fallado 14 veces desde 2026-09-01 por Route53 AccessDenied",
+          "time": "00:02:30",
+          "type": "warning"
+        },
+        {
+          "event": "alertmanager dispara alerta FIRING ApiSuccessRateLow con success_rate=12%",
+          "time": "00:05:00",
+          "type": "warning"
+        },
+        {
+          "event": "ops confirma certificado expirado en api.example.com",
+          "time": "00:11:42",
+          "type": "info"
+        },
+        {
+          "event": "ops restaura política IAM route53:ChangeResourceRecordSets para cert-manager-dns (removida por PR #2231)",
+          "time": "00:19:10",
+          "type": "action"
+        },
+        {
+          "event": "cert-manager emite nuevo certificado con notAfter=2026-12-30T00:21:00Z",
+          "time": "00:21:55",
+          "type": "resolution"
+        },
+        {
+          "event": "ingress-nginx recarga secret TLS api-example-tls",
+          "time": "00:22:30",
+          "type": "resolution"
+        },
+        {
+          "event": "alertmanager marca RESOLVED ApiSuccessRateLow con success_rate=99.7%",
+          "time": "00:25:00",
+          "type": "resolution"
+        }
+      ],
+      "title": "Fallo de renovación de certificado TLS en api.example.com"
+    },
+    "en": {
+      "action_items": [
+        {
+          "description": "Re‑introduce IAM policy for cert-manager DNS‑01 challenges and protect it with code owners review",
+          "owner": "Platform Engineering",
+          "priority": "HIGH"
+        },
+        {
+          "description": "Implement monitoring for cert-manager renewal failures and TLS certificate expiration (alert before 48h)",
+          "owner": "SRE Team",
+          "priority": "MEDIUM"
+        },
+        {
+          "description": "Add automated test that validates Terraform changes do not remove required IAM permissions",
+          "owner": "DevOps",
+          "priority": "MEDIUM"
+        }
+      ],
+      "actions_taken": [
+        "No mitigation actions recorded in the logs"
+      ],
+      "attack_analysis": {
+        "attempt_count": 0,
+        "pattern": "No signs of attack",
+        "time_window": "0 seconds"
+      },
+      "confidence_level": "95%",
+      "context": {
+        "endpoint": "api.example.com",
+        "origin": "Not identified",
+        "parameters": "Not identified"
+      },
+      "design_issues": [
+        "Missing IAM permission validation in CI/CD caused a silent break of cert-manager renewal process",
+        "No automated pre‑expiration alert for TLS certificates beyond the basic cert-checker, leading to client impact before remediation"
+      ],
+      "error_classification": {
+        "name": "TLSCertificateExpired",
+        "type": "Infrastructure"
+      },
+      "evidence_lines": [
+        "2026-10-01T00:00:01Z INFO  [cert-checker] api.example.com certificate expires in 0 days (notAfter=2026-10-01T00:00:00Z)",
+        "2026-10-01T00:00:09Z WARN  [ingress-nginx] SSL handshake failed for 4,812 clients in last 60s",
+        "2026-10-01T00:02:30Z WARN  [cert-manager] Certificate api-example-tls: renewal failed 14 times since 2026-09-01: ACME DNS-01 challenge failed: Route53 AccessDenied for role cert-manager-dns",
+        "2026-10-01T00:19:10Z INFO  [ops] Restored IAM policy route53:ChangeResourceRecordSets for cert-manager-dns (removed by terraform PR #2231 on 2026-08-30)",
+        "2026-10-01T00:21:55Z INFO  [cert-manager] Certificate api-example-tls issued, notAfter=2026-12-30T00:21:00Z"
+      ],
+      "impact": {
+        "duration": "24 minutes 57 seconds",
+        "revenue_impact": "Unknown",
+        "services_affected": [
+          "api.example.com (Ingress)",
+          "mobile-app-ios",
+          "partner-webhooks"
+        ],
+        "users_affected": "4,812"
+      },
+      "language": "en",
+      "lessons_learned": [
+        "Removing required IAM permissions can silently break critical automation such as TLS certificate renewal",
+        "Relying solely on a manual cert‑checker is insufficient; proactive alerts are needed"
+      ],
+      "monitoring_recommendations": [
+        "TLS certificate expiration metric (days until notAfter) with alert <48h",
+        "cert-manager renewal success rate >99%",
+        "Ingress TLS handshake failure rate <0.1%"
+      ],
+      "root_cause": "TRIGGER: Terraform PR #2231 removed the IAM policy allowing cert-manager to perform Route53 DNS-01 challenges. CASCADE: Missing IAM permission → cert-manager renewal failures → certificate expired at 00:00:00 → TLS handshake failures for thousands of clients → API success rate dropped → alerts fired. EVIDENCE: [\"2026-10-01T00:02:30Z WARN  [cert-manager] Certificate api-example-tls: renewal failed 14 times since 2026-09-01: ACME DNS-01 challenge failed: Route53 AccessDenied for role cert-manager-dns\", \"2026-10-01T00:00:01Z INFO  [cert-checker] api.example.com certificate expires in 0 days (notAfter=2026-10-01T00:00:00Z)\", \"2026-10-01T00:00:09Z WARN  [ingress-nginx] SSL handshake failed for 4,812 clients in last 60s\"] CONCLUSION: The root cause was a missing IAM permission that prevented automated certificate renewal, exposing the service to expired TLS credentials and client connection failures.",
+      "security_assessment": {
+        "details": "No signs of attack",
+        "detected": "no"
+      },
+      "severity": "P1",
+      "sre_metrics": {
+        "error_rates": "TLS handshake failure rate <0.1%, API 5xx error rate <0.5%",
+        "external_apis": "Not applicable",
+        "latency_percentiles": "Not applicable",
+        "resource_utilization": "Not applicable"
+      },
+      "summary": "On October 1st, a Terraform change removed the IAM policy required for cert-manager to perform DNS-01 challenges. The missing permission prevented certificate renewal, causing the TLS certificate for api.example.com to expire at midnight. Clients received SSL handshake failures, leading to a drop in API success rate until the policy was restored and a new certificate issued.",
+      "technical_fix": {
+        "definitive": "Add IAM policy validation in CI/CD pipelines, enable cert-manager pre‑expiration alerts, and configure automated rollback of IAM changes that affect cert-manager",
+        "immediate": "Restore the missing IAM policy for cert-manager and force immediate certificate issuance"
+      },
+      "timeline": [
+        {
+          "event": "cert-checker reported certificate expires in 0 days (notAfter=2026-10-01T00:00:00Z)",
+          "time": "00:00:01",
+          "type": "info"
+        },
+        {
+          "event": "mobile-app-ios received NSURLErrorDomain -1202: certificate invalid for api.example.com",
+          "time": "00:00:03",
+          "type": "error"
+        },
+        {
+          "event": "partner-webhooks error: x509: certificate has expired (current time after notAfter)",
+          "time": "00:00:05",
+          "type": "error"
+        },
+        {
+          "event": "ingress-nginx logged SSL handshake failed for 4,812 clients in last 60s",
+          "time": "00:00:09",
+          "type": "warning"
+        },
+        {
+          "event": "cert-manager warning: renewal failed 14 times, ACME DNS-01 challenge failed due to Route53 AccessDenied for role cert-manager-dns",
+          "time": "00:02:30",
+          "type": "warning"
+        },
+        {
+          "event": "alertmanager firing ApiSuccessRateLow, success_rate=12%",
+          "time": "00:05:00",
+          "type": "warning"
+        },
+        {
+          "event": "ops on-call confirmed expired certificate on api.example.com",
+          "time": "00:11:42",
+          "type": "info"
+        },
+        {
+          "event": "ops restored IAM policy route53:ChangeResourceRecordSets for cert-manager-dns (removed by terraform PR #2231)",
+          "time": "00:19:10",
+          "type": "action"
+        },
+        {
+          "event": "cert-manager issued new certificate, notAfter=2026-12-30T00:21:00Z",
+          "time": "00:21:55",
+          "type": "info"
+        },
+        {
+          "event": "ingress-nginx reloaded TLS secret api-example-tls",
+          "time": "00:22:30",
+          "type": "action"
+        },
+        {
+          "event": "alertmanager resolved ApiSuccessRateLow, success_rate=99.7%",
+          "time": "00:25:00",
+          "type": "resolution"
+        }
+      ],
+      "title": "Expired TLS Certificate Caused API Outage"
+    }
+  }
+}

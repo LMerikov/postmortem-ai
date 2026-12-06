@@ -1,0 +1,304 @@
+{
+  "logs": "2026-10-02T11:42:07Z INFO  [deploy] Applying migration 0147_drop_legacy_orders on postgres-primary (prod)\n2026-10-02T11:42:09Z WARN  [migrator] 0147 runs \"DROP TABLE orders_legacy CASCADE\" - 3 dependent views and 2 foreign keys will be dropped\n2026-10-02T11:42:11Z ERROR [postgres-primary] relation \"orders\" does not exist (CASCADE removed foreign key target orders -> orders_legacy)\n2026-10-02T11:42:11Z ERROR [orders-api] 500 GET /api/orders/88213 - relation \"orders\" does not exist\n2026-10-02T11:42:12Z ERROR [checkout-api] 500 POST /api/checkout - relation \"orders\" does not exist\n2026-10-02T11:42:14Z ERROR [payments-api] cannot record payment: relation \"orders\" does not exist; 214 charges captured but not stored\n2026-10-02T11:42:20Z ERROR [alertmanager] FIRING AllServicesDown availability=0% for=1m (orders-api, checkout-api, payments-api, web)\n2026-10-02T11:42:31Z ERROR [pagerduty] Incident #5120 SEV-1 triggered, escalating to engineering manager\n2026-10-02T11:44:50Z INFO  [ops] Confirmed: migration 0147 was approved with the wrong environment target (prod instead of staging)\n2026-10-02T11:46:10Z ERROR [ops] Last full backup is 6h old (05:42Z); point-in-time recovery enabled but WAL archive gap between 09:10Z and 09:55Z\n2026-10-02T11:52:03Z INFO  [ops] Maintenance page enabled; public traffic blocked\n2026-10-02T12:10:44Z INFO  [dba] Restore started from backup 05:42Z + WAL replay to 11:42:08Z\n2026-10-02T13:35:19Z INFO  [dba] Restore complete; orders table recovered up to 09:10Z, orders 09:10Z-09:55Z lost (1,284 orders), 09:55Z-11:42Z recovered\n2026-10-02T13:41:02Z INFO  [payments-api] Reconciling 214 captured charges against Stripe; 1,284 lost orders exported from Stripe events for manual replay\n2026-10-02T14:05:30Z INFO  [ops] Traffic restored; availability back to 100%",
+  "postmortem": {
+    "es": {
+      "action_items": [
+        {
+          "description": "Implementar validación de entorno antes de aplicar migraciones (solo prod después de staging aprobado).",
+          "owner": "Equipo de DevOps",
+          "priority": "HIGH"
+        },
+        {
+          "description": "Agregar pruebas de migración en staging y revisión manual antes de producción.",
+          "owner": "Equipo de QA",
+          "priority": "HIGH"
+        },
+        {
+          "description": "Revisar y actualizar el proceso de backup y WAL archiving para evitar brechas de 45 minutos.",
+          "owner": "Equipo de DBA",
+          "priority": "MEDIUM"
+        },
+        {
+          "description": "Documentar el flujo de restauración y reconciliación de pedidos perdidos para futuras referencias.",
+          "owner": "Equipo de SRE",
+          "priority": "LOW"
+        }
+      ],
+      "actions_taken": [
+        "Ops habilita página de mantenimiento y bloquea tráfico público.",
+        "dba restaura base de datos desde backup 05:42Z + WAL replay a 11:42:08Z.",
+        "payments-api reconcilia cargos capturados y exporta pedidos perdidos desde Stripe."
+      ],
+      "attack_analysis": {
+        "attempt_count": "0",
+        "pattern": "No identificado",
+        "time_window": "No identificado"
+      },
+      "confidence_level": "95%",
+      "context": {
+        "endpoint": "orders-api, checkout-api, payments-api, web",
+        "origin": "No identificado",
+        "parameters": "No identificado"
+      },
+      "design_issues": [
+        "Falta de verificación de entorno antes de aplicar migraciones (se aplicó prod en lugar de staging)",
+        "Ausencia de pruebas de migración en entorno de staging antes de producción",
+        "Dependencia directa de microservicios en la tabla `orders` sin aislamiento de fallos"
+      ],
+      "error_classification": {
+        "name": "RelationNotFound",
+        "type": "Database"
+      },
+      "evidence_lines": [
+        "2026-10-02T11:42:07Z INFO  [deploy] Applying migration 0147_drop_legacy_orders on postgres-primary (prod)",
+        "2026-10-02T11:42:11Z ERROR [postgres-primary] relation \"orders\" does not exist",
+        "2026-10-02T11:42:14Z ERROR [payments-api] cannot record payment: relation \"orders\" does not exist; 214 charges captured but not stored",
+        "2026-10-02T11:44:50Z INFO  [ops] Confirmed: migration 0147 was approved with the wrong environment target (prod instead of staging)",
+        "2026-10-02T13:35:19Z INFO  [dba] Restore complete; orders table recovered up to 09:10Z, orders 09:10Z-09:55Z lost (1,284 orders)"
+      ],
+      "impact": {
+        "duration": "1 hora 23 minutos 30 segundos",
+        "revenue_impact": "Unknown",
+        "services_affected": [
+          "orders-api",
+          "checkout-api",
+          "payments-api",
+          "web"
+        ],
+        "users_affected": "214 usuarios con pedidos capturados pero no almacenados + 1,284 pedidos perdidos (total 1,498 pedidos afectados)"
+      },
+      "language": "es",
+      "lessons_learned": [
+        "Las migraciones deben ser aprobadas y validadas en staging antes de producción.",
+        "Los entornos de despliegue deben estar claramente segregados y verificados.",
+        "La dependencia directa de tablas críticas sin aislamiento aumenta el riesgo de caída total."
+      ],
+      "monitoring_recommendations": [
+        "Monitorear eventos de migración en producción con alerta de entorno incorrecto.",
+        "Alertar sobre caídas de tablas críticas en la base de datos.",
+        "Monitorear disponibilidad de microservicios y latencia de consultas a `orders`."
+      ],
+      "root_cause": "TRIGGER INICIAL: La migración 0147_drop_legacy_orders se aplicó en el entorno de producción en lugar de staging, lo que ejecutó \"DROP TABLE orders_legacy CASCADE\" y eliminó la tabla `orders` que era referenciada por varias vistas y claves foráneas. CASCADA: La eliminación de `orders` provocó errores de relación no encontrada en orders-api, checkout-api y payments-api, lo que llevó a la caída total del sistema. EVIDENCIA: \"2026-10-02T11:42:11Z ERROR [postgres-primary] relation \"orders\" does not exist\"; \"2026-10-02T11:42:11Z ERROR [orders-api] 500 GET /api/orders/88213 - relation \"orders\" does not exist\"; \"2026-10-02T11:42:14Z ERROR [payments-api] cannot record payment: relation \"orders\" does not exist\". CONCLUSIÓN: La causa raíz es la aplicación accidental de una migración de producción que eliminó una tabla crítica, lo que reveló la falta de controles de entorno y validación de migraciones antes de su ejecución.",
+      "security_assessment": {
+        "details": "Sin indicios de ataque",
+        "detected": "no"
+      },
+      "severity": "P0",
+      "sre_metrics": {
+        "error_rates": "Tasa de errores 5xx: <0.1% en producción, Tasa de errores de relación no encontrada: <0.05%",
+        "external_apis": "Stripe API latency p95: <300ms, success rate: >99.9%",
+        "latency_percentiles": "p95: <200ms, p99: <500ms para /api/orders, /api/checkout, /api/payments",
+        "resource_utilization": "CPU de postgres-primary <70%, memoria <80%, uso de conexión pool <75%"
+      },
+      "summary": "Una migración de base de datos aplicada por error en el entorno de producción eliminó la tabla `orders`, lo que provocó fallos 500 en múltiples microservicios y una caída completa del sistema. Se restauró la base de datos a partir de un backup y se recuperaron los pedidos perdidos mediante eventos de Stripe.",
+      "technical_fix": {
+        "definitive": "Implementar controles de entorno para migraciones, pruebas de migración en staging, y bloqueo de despliegues automáticos en producción sin revisión.",
+        "immediate": "Restaurar la tabla `orders` desde backup y reinsertar los pedidos perdidos mediante eventos de Stripe."
+      },
+      "timeline": [
+        {
+          "event": "Deploy aplica migración 0147_drop_legacy_orders en postgres-primary (prod)",
+          "time": "11:42:07",
+          "type": "detection"
+        },
+        {
+          "event": "Error: relation \"orders\" does not exist (DROP CASCADE eliminó tabla)",
+          "time": "11:42:11",
+          "type": "error"
+        },
+        {
+          "event": "orders-api devuelve 500 GET /api/orders/88213",
+          "time": "11:42:11",
+          "type": "error"
+        },
+        {
+          "event": "checkout-api devuelve 500 POST /api/checkout",
+          "time": "11:42:12",
+          "type": "error"
+        },
+        {
+          "event": "payments-api falla al registrar pago: relation \"orders\" does not exist; 214 cargos capturados pero no almacenados",
+          "time": "11:42:14",
+          "type": "error"
+        },
+        {
+          "event": "alertmanager dispara AllServicesDown (availability=0%)",
+          "time": "11:42:20",
+          "type": "escalation"
+        },
+        {
+          "event": "PagerDuty crea Incidente #5120 SEV-1",
+          "time": "11:42:31",
+          "type": "escalation"
+        },
+        {
+          "event": "Ops confirma que la migración se aplicó en prod por error",
+          "time": "11:44:50",
+          "type": "info"
+        },
+        {
+          "event": "Ops habilita página de mantenimiento, bloquea tráfico público",
+          "time": "11:52:03",
+          "type": "action"
+        },
+        {
+          "event": "dba inicia restauración desde backup 05:42Z + WAL replay a 11:42:08Z",
+          "time": "12:10:44",
+          "type": "action"
+        },
+        {
+          "event": "dba completa restauración; orders recuperada hasta 09:10Z, 09:10Z-09:55Z perdidos (1,284 pedidos)",
+          "time": "13:35:19",
+          "type": "resolution"
+        },
+        {
+          "event": "payments-api reconcilia 214 cargos capturados y exporta 1,284 pedidos perdidos desde Stripe",
+          "time": "13:41:02",
+          "type": "action"
+        },
+        {
+          "event": "Ops restaura tráfico, disponibilidad 100%",
+          "time": "14:05:30",
+          "type": "resolution"
+        }
+      ],
+      "title": "Migración accidental en producción elimina tabla orders y provoca caída total"
+    },
+    "en": {
+      "action_items": [
+        {
+          "description": "Add environment validation step to CI/CD pipeline to prevent migrations from being applied to the wrong database.",
+          "owner": "DevOps team",
+          "priority": "HIGH"
+        },
+        {
+          "description": "Require multi‑person approval for any migration containing DROP or CASCADE statements on production.",
+          "owner": "Database administration team",
+          "priority": "HIGH"
+        },
+        {
+          "description": "Implement circuit breaker in services to return graceful degradation when critical DB tables are unavailable.",
+          "owner": "Backend engineering",
+          "priority": "MEDIUM"
+        },
+        {
+          "description": "Increase backup frequency and verify WAL archiving continuity to reduce data loss window.",
+          "owner": "Site Reliability Engineering",
+          "priority": "MEDIUM"
+        }
+      ],
+      "actions_taken": [
+        "No mitigation actions recorded in the logs"
+      ],
+      "attack_analysis": {
+        "attempt_count": 0,
+        "pattern": "No signs of attack",
+        "time_window": "0 seconds"
+      },
+      "confidence_level": "92%",
+      "context": {
+        "endpoint": "GET /api/orders, POST /api/checkout, payments recording",
+        "origin": "Not identified",
+        "parameters": "order_id, payment details"
+      },
+      "design_issues": [
+        "Missing environment validation guardrail in deployment pipeline allowed a production‑only migration to be applied to prod",
+        "No circuit breaker or fallback for database schema errors; services propagated DB errors directly to users",
+        "Lack of automated schema change safety checks (e.g., dry‑run, review of DROP … CASCADE) before execution"
+      ],
+      "error_classification": {
+        "name": "DropTableCascade",
+        "type": "Database"
+      },
+      "evidence_lines": [
+        "2026-10-02T11:42:07Z INFO  [deploy] Applying migration 0147_drop_legacy_orders on postgres-primary (prod)",
+        "2026-10-02T11:42:11Z ERROR [postgres-primary] relation \"orders\" does not exist (CASCADE removed foreign key target orders -> orders_legacy)",
+        "2026-10-02T11:42:11Z ERROR [orders-api] 500 GET /api/orders/88213 - relation \"orders\" does not exist",
+        "2026-10-02T11:44:50Z INFO  [ops] Confirmed: migration 0147 was approved with the wrong environment target (prod instead of staging)",
+        "2026-10-02T13:35:19Z INFO  [dba] Restore complete; orders table recovered up to 09:10Z, orders 09:10Z-09:55Z lost (1,284 orders), 09:55Z-11:42Z recovered"
+      ],
+      "impact": {
+        "duration": "2 horas 23 minutos 19 segundos",
+        "revenue_impact": "Unknown",
+        "services_affected": [
+          "orders-api",
+          "checkout-api",
+          "payments-api",
+          "web"
+        ],
+        "users_affected": "1,284 orders lost (approx. same number of customers)"
+      },
+      "language": "en",
+      "lessons_learned": [
+        "Deployments must include explicit environment targeting and validation.",
+        "Destructive schema changes require additional safeguards and peer review.",
+        "Relying on point‑in‑time recovery alone can lead to data loss; backup strategy must ensure continuous WAL archiving."
+      ],
+      "monitoring_recommendations": [
+        "Add alert on DROP TABLE statements executed on production databases.",
+        "Monitor schema change events and trigger manual approval workflow.",
+        "Track backup age and WAL archive gaps; alert if backup older than 2 hours or WAL gap detected."
+      ],
+      "root_cause": "TRIGGER: Deployment system applied migration 0147_drop_legacy_orders to the production database instead of the staging environment, as confirmed by ops at 11:44:50Z. CASCADE: The migration executed \"DROP TABLE orders_legacy CASCADE\", which also dropped the primary \"orders\" table (foreign key target). All services that query the orders table (orders‑api, checkout‑api, payments‑api) immediately returned 500 errors, causing alertmanager to fire an AllServicesDown alert and triggering a SEV‑1 incident. EVIDENCE: [2026-10-02T11:42:07Z INFO  [deploy] Applying migration 0147_drop_legacy_orders on postgres-primary (prod)], [2026-10-02T11:42:11Z ERROR [postgres-primary] relation \"orders\" does not exist (CASCADE removed foreign key target orders -> orders_legacy)], [2026-10-02T11:42:11Z ERROR [orders-api] 500 GET /api/orders/88213 - relation \"orders\" does not exist], [2026-10-02T11:44:50Z INFO  [ops] Confirmed: migration 0147 was approved with the wrong environment target (prod instead of staging)]. CONCLUSION: The root cause is a human‑operational error in the deployment workflow lacking environment validation, combined with the absence of a protective guard (e.g., migration guardrail or pre‑deployment check) that would have prevented a destructive migration from running against production.",
+      "security_assessment": {
+        "details": "No signs of attack",
+        "detected": "no"
+      },
+      "severity": "P0",
+      "sre_metrics": {
+        "error_rates": "5xx error rate for orders‑api, checkout‑api, payments‑api: <0.1% during normal operation",
+        "external_apis": "Not applicable",
+        "latency_percentiles": "Not applicable",
+        "resource_utilization": "Not applicable"
+      },
+      "summary": "A database migration intended for staging was mistakenly applied to the production environment, dropping the critical orders table. This caused immediate 500 errors across orders, checkout, and payments APIs, leading to a full service outage until a point‑in‑time restore was completed.",
+      "technical_fix": {
+        "definitive": "Implement deployment pipeline guardrails that require explicit environment selection and a pre‑execution dry‑run for schema‑changing migrations; add automated checks to reject DROP … CASCADE on production without multi‑person approval.",
+        "immediate": "Rollback the destructive migration and restore the orders table from the latest backup with point‑in‑time recovery."
+      },
+      "timeline": [
+        {
+          "event": "Deploy started migration 0147_drop_legacy_orders on postgres-primary (prod)",
+          "time": "11:42:07",
+          "type": "info"
+        },
+        {
+          "event": "Postgres error: relation \"orders\" does not exist after CASCADE drop",
+          "time": "11:42:11",
+          "type": "error"
+        },
+        {
+          "event": "orders‑api returns 500 for GET /api/orders/88213",
+          "time": "11:42:11",
+          "type": "error"
+        },
+        {
+          "event": "payments‑api cannot record payment; 214 charges captured but not stored",
+          "time": "11:42:14",
+          "type": "error"
+        },
+        {
+          "event": "Alertmanager fires AllServicesDown alert (availability=0%)",
+          "time": "11:42:20",
+          "type": "escalation"
+        },
+        {
+          "event": "Ops confirms migration was approved for wrong environment (prod instead of staging)",
+          "time": "11:44:50",
+          "type": "info"
+        },
+        {
+          "event": "DBA starts point‑in‑time restore from backup 05:42Z",
+          "time": "12:10:44",
+          "type": "action"
+        },
+        {
+          "event": "Ops restores traffic; availability back to 100%",
+          "time": "14:05:30",
+          "type": "resolution"
+        }
+      ],
+      "title": "Production outage due to migration applied to wrong environment"
+    }
+  }
+}

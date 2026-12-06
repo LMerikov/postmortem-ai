@@ -15,6 +15,8 @@ from services.owner import owner_hash_from_request
 from services.redaction import redact_secrets
 from prompts.analyze import LANGUAGES
 from services.export_labels import localize_fixed_phrases
+from services.demo import find_postmortem
+from config import Config
 
 logger = logging.getLogger(__name__)
 
@@ -117,6 +119,16 @@ def _phase3_non_stream(content, normalized, phase1_error, owner, language):
         return jsonify({"error": "Analysis failed", "_phase1_error": phase1_error}), 500
 
 
+def _demo_response(content, language, stream):
+    """Modo demo: solo los incidentes de ejemplo, con su postmortem ya generado."""
+    postmortem = find_postmortem(content, language)
+    if postmortem is None:
+        return jsonify({"error": "demo_only"}), 403
+    postmortem_id = save_postmortem(postmortem, source="demo", owner_hash=owner_hash_from_request())
+    payload = {"id": postmortem_id, "status": "complete", "postmortem": postmortem, "_source": "demo"}
+    return _sse(payload) if stream else jsonify(payload)
+
+
 @analyze_bp.route("/api/analyze", methods=["POST"])
 def analyze():
     data = request.get_json(force=True)
@@ -126,6 +138,9 @@ def analyze():
 
     if not content:
         return jsonify({"error": "content is required"}), 400
+
+    if Config.DEMO_MODE:
+        return _demo_response(content, language, stream)
 
     # Antes de cualquier fase: ni el modelo, ni la caché, ni la base ven los secretos.
     content = redact_secrets(content)

@@ -20,6 +20,8 @@ class Config:
     CACHE_TTL_HOURS = int(os.getenv("CACHE_TTL_HOURS", "24"))
     MAX_LOG_TOKENS = int(os.getenv("MAX_LOG_TOKENS", "4000"))
     DEBUG = os.getenv("FLASK_ENV", "production") == "development"
+    # Demo pública: solo analiza los incidentes de ejemplo, sin llamar al modelo.
+    DEMO_MODE = os.getenv("DEMO_MODE", "").strip().lower() in ("1", "true", "yes")
     CORS_ORIGINS = [
         origin.strip()
         for origin in os.getenv("CORS_ORIGINS", "https://postmortem-ai.xyz").split(",")

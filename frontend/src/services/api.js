@@ -113,6 +113,13 @@ export async function analyzeLogs(content, { signal, language } = {}) {
   return res.json()
 }
 
+/** Demo mode: whether the server only accepts the bundled examples, and which ones. */
+export async function getDemo() {
+  const res = await apiFetch(`${BASE}/demo`)
+  if (!res.ok) return { enabled: false, examples: [] }
+  return res.json()
+}
+
 export async function getPostmortems() {
   const res = await apiFetch(`${BASE}/postmortems`)
   if (!res.ok) throw new Error('Failed to fetch history')

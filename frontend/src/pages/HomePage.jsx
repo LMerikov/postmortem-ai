@@ -5,10 +5,11 @@ import { Helmet } from 'react-helmet'
 import { motion } from 'framer-motion'
 import { useTranslation } from 'react-i18next'
 import { LogInput } from '../components/Analyze/LogInput'
+import { DemoPanel } from '../components/Analyze/DemoPanel'
 import { SignalPlot } from '../components/Catalog/SignalPlot'
 import { ColorStrip } from '../components/Catalog/ColorStrip'
 import { AnalysisStatus } from '../components/UI/AnalysisStatus'
-import { analyzeLogs, getStats } from '../services/api'
+import { analyzeLogs, getDemo, getStats } from '../services/api'
 import { useToast } from '../components/UI/Toast'
 import { logsPlot } from '../lib/incident'
 
@@ -59,6 +60,7 @@ export function HomePage() {
   const [retryIn, setRetryIn] = useState(0)
   const [inputError, setInputError] = useState('')
   const [totalPostmortems, setTotalPostmortems] = useState(null)
+  const [demo, setDemo] = useState({ enabled: false, examples: [] })
   const abortRef = useRef(null)
   const countdownRef = useRef(null)
   const attemptsRef = useRef(0)
@@ -71,6 +73,9 @@ export function HomePage() {
   useEffect(() => {
     getStats()
       .then(data => setTotalPostmortems(data.total_postmortems))
+      .catch(() => {})
+    getDemo()
+      .then(setDemo)
       .catch(() => {})
     return () => {
       abortRef.current?.abort()
@@ -121,9 +126,9 @@ export function HomePage() {
         startCountdown(e.retryAfter || 30)
         return
       }
-      const message = e.status === 429
-        ? t('home.rateLimited', { seconds: e.retryAfter || 60 })
-        : t('home.analyzeError')
+      let message = t('home.analyzeError')
+      if (e.status === 429) message = t('home.rateLimited', { seconds: e.retryAfter || 60 })
+      else if (e.message === 'demo_only') message = t('demo.only')
       toast(message, 'error', { duration: 8000 })
       stop()
     }
@@ -189,6 +194,9 @@ export function HomePage() {
             aria-label={t('input.label')}
             className="order-2 min-w-0 lg:col-span-2 lg:row-start-2"
           >
+            {demo.enabled && !busy && demo.examples.length > 0 && (
+              <DemoPanel examples={demo.examples} onPick={handleChange} selectedLogs={content} />
+            )}
             {busy ? (
               <SubmittedLog text={content} lines={plot.lines} />
             ) : (
