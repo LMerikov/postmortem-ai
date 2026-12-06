@@ -53,6 +53,17 @@ def test_demo_logs_match_examples_folder():
         assert demo._normalize(by_id[path.stem]) == demo._normalize(path.read_text()), path.name
 
 
+def test_queue_backlog_fixture_requires_analysis():
+    from services.local_filtering import process_with_local_filter
+
+    path = ROOT / "examples" / "logs" / "05-queue-backlog.log"
+    postmortem, should_analyze, severity, cleaned = process_with_local_filter(path.read_text(), "en")
+    assert should_analyze
+    assert postmortem is None
+    assert severity == "P2"
+    assert "delivery SLA exceeded" in cleaned
+
+
 def test_find_ignores_surrounding_whitespace():
     ex = demo._load()[1]
     padded = "\n\n" + "\n".join("  " + line for line in ex["logs"].splitlines()) + "\n"

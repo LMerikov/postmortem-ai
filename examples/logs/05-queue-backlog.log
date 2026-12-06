@@ -6,6 +6,7 @@
 2026-09-22 10:05:00 WARN  [alert] InvoiceEmailQueueAgeHigh oldest_age_s=292 threshold_s=180
 2026-09-22 10:06:12 INFO  [checkout] invoice-email enqueue succeeded; delivery delayed for synthetic order fixture-001
 2026-09-22 10:07:00 INFO  [invoice-worker] downstream mail stub healthy success_rate=100% average_job_s=15
+2026-09-22 10:07:01 ERROR [invoice-worker] delivery SLA exceeded for synthetic order fixture-001 elapsed_s=360 sla_s=300
 2026-09-22 10:08:21 INFO  [ops] config diff found: WORKER_CONCURRENCY changed from 8 to 1 during rollout
 2026-09-22 10:09:00 INFO  [deploy] restored WORKER_CONCURRENCY=8 on all four replicas
 2026-09-22 10:10:00 INFO  [queue] name=invoice-email producers_per_min=120 processed_per_min=128 depth=958 oldest_age_s=541
