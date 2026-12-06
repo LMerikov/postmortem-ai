@@ -151,10 +151,11 @@ function triggerDownload(url, filename) {
 }
 
 export async function exportMarkdown(postmortem) {
+  const lang = document.documentElement.lang || 'en'
   const res = await apiFetch(`${BASE}/export/markdown`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ postmortem }),
+    body: JSON.stringify({ postmortem, lang }),
   })
   if (!res.ok) throw new Error('Error al exportar')
   const blob = await res.blob()

@@ -26,10 +26,11 @@ def _get_created_at(postmortem: dict) -> str | None:
 def export_markdown():
     data = request.get_json(force=True)
     postmortem = data.get("postmortem")
+    lang = data.get("lang", "en")
     if not postmortem:
         return jsonify({"error": "postmortem data required"}), 400
     try:
-        md = generate_markdown(postmortem)
+        md = generate_markdown(postmortem, lang=lang)
         filename = postmortem.get("title", "postmortem").replace(" ", "_").lower()[:50]
         return Response(
             md,
