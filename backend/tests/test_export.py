@@ -34,7 +34,8 @@ def test_markdown_is_in_spanish_without_old_domain():
         assert english not in md
     assert "cubepath" not in md
     assert "**Impacto económico:** Sin datos" in md
-    assert "Baja" in md and "Aviso" in md and "ALTA" in md
+    for label in ("Baja", "Aviso", "ALTA"):
+        assert label in md
     assert "Responsable: por asignar" in md
 
 
@@ -50,7 +51,8 @@ def test_markdown_in_english_when_postmortem_is_english():
         assert spanish not in md
     assert "**Revenue impact:** No data" in md
     assert "Owner: unassigned" in md
-    assert "HIGH" in md and "Warning" in md
+    for label in ("HIGH", "Warning"):
+        assert label in md
 
 
 def test_pdf_builds_in_english():
@@ -60,8 +62,10 @@ def test_pdf_builds_in_english():
 def test_system_prompt_language_rule():
     from prompts.analyze import build_system_prompt
     es, en = build_system_prompt("es"), build_system_prompt("en")
-    assert "MUST be written in Spanish" in es and "__LANGUAGE_RULE__" not in es
-    assert "MUST be written in English" in en and "TRIGGER, CASCADE, EVIDENCE, CONCLUSION" in en
+    assert "MUST be written in Spanish" in es
+    assert "__LANGUAGE_RULE__" not in es
+    assert "MUST be written in English" in en
+    assert "TRIGGER, CASCADE, EVIDENCE, CONCLUSION" in en
     assert build_system_prompt("fr") == es
 
 
@@ -69,7 +73,8 @@ def test_local_postmortem_follows_language():
     from services.local_filtering import process_with_local_filter
     pm, should_call_llm, _, _ = process_with_local_filter("[INFO] Server started OK\n[DEBUG] Ready", "en")
     assert not should_call_llm
-    assert pm["language"] == "en" and pm["title"].startswith("Routine Event")
+    assert pm["language"] == "en"
+    assert pm["title"].startswith("Routine Event")
 
 
 def test_english_postmortem_gets_english_fixed_phrases():

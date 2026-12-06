@@ -207,6 +207,23 @@ _EN_VALUES = {
 }
 
 
+def _translate_fixed_values(value):
+    """Traduce los valores que son exactamente una frase fija; evidence_lines no se toca."""
+    if isinstance(value, str):
+        return _EN_VALUES.get(value.strip().rstrip(".").lower(), value)
+    if isinstance(value, list):
+        return [_translate_fixed_values(v) for v in value]
+    if isinstance(value, dict):
+        return {k: (v if k == "evidence_lines" else _translate_fixed_values(v)) for k, v in value.items()}
+    return value
+
+
+def _translate_root_cause_labels(root_cause: str) -> str:
+    for pattern, label in _EN_FIXED:
+        root_cause = pattern.sub(label, root_cause)
+    return root_cause
+
+
 def localize_fixed_phrases(postmortem: dict) -> dict:
     """En un postmortem en inglés, traduce las etiquetas y frases fijas que quedaron en español.
 
@@ -215,23 +232,7 @@ def localize_fixed_phrases(postmortem: dict) -> dict:
     """
     if language_of(postmortem) != "en":
         return postmortem
-
-    def fix(value):
-        if isinstance(value, str):
-            replaced = _EN_VALUES.get(value.strip().rstrip(".").lower())
-            if replaced:
-                return replaced
-            return value
-        if isinstance(value, list):
-            return [fix(v) for v in value]
-        if isinstance(value, dict):
-            return {k: (v if k == "evidence_lines" else fix(v)) for k, v in value.items()}
-        return value
-
-    fixed = fix(postmortem)
-    root_cause = fixed.get("root_cause")
-    if isinstance(root_cause, str):
-        for pattern, label in _EN_FIXED:
-            root_cause = pattern.sub(label, root_cause)
-        fixed["root_cause"] = root_cause
+    fixed = _translate_fixed_values(postmortem)
+    if isinstance(fixed.get("root_cause"), str):
+        fixed["root_cause"] = _translate_root_cause_labels(fixed["root_cause"])
     return fixed
