@@ -259,12 +259,35 @@ def test_noise_and_empty_input_stay_local(content):
     assert postmortem["_meta"]["generated_locally"] is True
 
 
-# --- Known bugs (fail today) ----------------------------------------------------------
+# --- System failures (P0) are matched as whole words ------------------------------------
 
-@pytest.mark.xfail(strict=True, reason="substring match: ROOM contains OOM, SKILLED contains KILLED")
 @pytest.mark.parametrize("content", [
     "WARN meeting room booking service slow",
     "WARN user profile skilled field missing",
+    "WARN zoom integration token expires soon",
+    "WARN bloom filter false positive rate 2%",
+    "ERROR boom: unexpected payload",
 ])
 def test_words_containing_oom_or_killed_are_not_p0(content):
     assert LocalFilter.estimate_severity_local(content)[0] != "P0"
+
+
+@pytest.mark.parametrize("content", [
+    "ERROR java.lang.OutOfMemoryError: Java heap space",
+    "kernel: Out of memory: Killed process 1234 (java)",
+    "pod api-7f9 terminated, reason: OOMKilled",
+    "oom-killer invoked for cgroup /kubepods/api",
+    "worker exited with SIGKILL",
+    "segfault at 0000000000000000 ip 00007f",
+    "Killed",
+])
+def test_system_failures_are_p0(content):
+    assert LocalFilter.estimate_severity_local(content)[0] == "P0"
+
+
+def test_a_short_word_containing_oom_stays_local():
+    """Before the fix, "zoom" counted as OOM, so a two-word greeting was sent to the model as P0."""
+    postmortem, should_call_llm, severity, _ = process_with_local_filter("zoom meeting", "en")
+    assert severity != "P0"
+    assert should_call_llm is False
+    assert postmortem["_meta"]["generated_locally"] is True
