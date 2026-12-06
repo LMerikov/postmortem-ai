@@ -1,6 +1,8 @@
 import html
+import logging
 import re
 from io import BytesIO
+from pathlib import Path
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from reportlab.lib.pagesizes import A4
@@ -11,6 +13,8 @@ from reportlab.platypus import (
     SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable
 )
 from reportlab.lib.enums import TA_LEFT, TA_CENTER
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
 
 from services.export_labels import (
     LABELS, REPO_URL, ROOT_CAUSE_KEYWORDS, event_type_name, is_missing, is_no_action,
@@ -18,39 +22,73 @@ from services.export_labels import (
 )
 
 
-SEVERITY_COLORS = {
-    "P0": colors.HexColor("#D63031"),
-    "P1": colors.HexColor("#E17055"),
-    "P2": colors.HexColor("#F39C12"),
-    "P3": colors.HexColor("#0984E3"),
-    "P4": colors.HexColor("#636E72"),
-}
+logger = logging.getLogger(__name__)
 
-SEVERITY_HEX = {
-    "P0": "D63031",
-    "P1": "E17055",
-    "P2": "F39C12",
-    "P3": "0984E3",
-    "P4": "636E72",
-}
+# Paleta de la app (DESIGN.md): tinta casi negra y los bloques rojo, amarillo y azul.
+RED    = "D9261C"
+ORANGE = "E5531A"
+YELLOW = "F0C20A"
+OCHRE  = "B8860B"   # amarillo legible como texto sobre blanco
+BLUE   = "2B57D6"
+GREY   = "8C8C88"
+GREEN  = "1E8E3E"
 
-PRIORITY_HEX = {
-    "HIGH": "D63031",
-    "MEDIUM": "E67E22",
-    "LOW": "27AE60",
-}
+SEVERITY_HEX = {"P0": RED, "P1": ORANGE, "P2": YELLOW, "P3": BLUE, "P4": GREY}
+SEVERITY_COLORS = {k: colors.HexColor(f"#{v}") for k, v in SEVERITY_HEX.items()}
+# Texto del distintivo de severidad: blanco, salvo sobre amarillo.
+SEVERITY_TEXT = {"P2": colors.HexColor("#111111")}
+
+PRIORITY_HEX = {"HIGH": RED, "MEDIUM": OCHRE, "LOW": BLUE}
 
 BG       = colors.HexColor("#FFFFFF")
-CARD_BG  = colors.HexColor("#F8F8F8")
-ACCENT   = colors.HexColor("#5B3FB0")
-TEXT     = colors.HexColor("#1A1A1A")
-TEXT_SEC = colors.HexColor("#555555")
-BORDER   = colors.HexColor("#DDDDDD")
+CARD_BG  = colors.HexColor("#F4F4EF")
+INK      = colors.HexColor("#111111")
+ACCENT   = INK
+TEXT     = colors.HexColor("#151515")
+TEXT_SEC = colors.HexColor("#6B6B66")
+BORDER   = colors.HexColor("#DEDED8")
+
+# Tipografía de la app: Archivo en titulares, Geist en el texto y Geist Mono en logs
+# (backend/fonts, licencia OFL). Si faltan, se usa Helvetica/Courier.
+FONTS_DIR = Path(__file__).resolve().parent.parent / "fonts"
+_FONT_FILES = {
+    "heading": "Archivo-SemiExpanded-SemiBold",
+    "body": "Geist-Regular",
+    "bold": "Geist-SemiBold",
+    "italic": "Geist-Italic",
+    "bold_italic": "Geist-SemiBoldItalic",
+    "mono": "GeistMono-Regular",
+}
+_FALLBACK_FONTS = {
+    "heading": "Helvetica-Bold", "body": "Helvetica", "bold": "Helvetica-Bold",
+    "italic": "Helvetica-Oblique", "bold_italic": "Helvetica-BoldOblique", "mono": "Courier",
+}
+
+
+def _register_fonts(fonts_dir: Path = FONTS_DIR) -> dict:
+    """Registra las fuentes de la marca y devuelve sus nombres, o los de respaldo si fallan."""
+    try:
+        registered = pdfmetrics.getRegisteredFontNames()
+        for name in _FONT_FILES.values():
+            if name not in registered:
+                pdfmetrics.registerFont(TTFont(name, str(fonts_dir / f"{name}.ttf")))
+        # <b> e <i> dentro de los párrafos usan las variantes de Geist.
+        pdfmetrics.registerFontFamily(
+            _FONT_FILES["body"], normal=_FONT_FILES["body"], bold=_FONT_FILES["bold"],
+            italic=_FONT_FILES["italic"], boldItalic=_FONT_FILES["bold_italic"],
+        )
+        return dict(_FONT_FILES)
+    except Exception as e:
+        logger.warning("PDF fonts not available, using Helvetica: %s", e)
+        return dict(_FALLBACK_FONTS)
+
+
+FONTS = _register_fonts()
 
 PAGE_WIDTH = A4[0] - 4 * cm  # ~17cm
 
 
-# Helvetica (estándar en PDF) no tiene estos caracteres y los dibuja como ■.
+# Las fuentes no tienen estos caracteres y los dibujarían como ■.
 _PDF_CHARS = str.maketrans({
     "\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2212": "-",
     "\u202f": " ", "\u2009": " ", "\u200b": "",
@@ -74,6 +112,7 @@ def _cell(text, style):
 
 
 def _add_timeline_section(story, timeline, cell_hdr, cell_style, heading_style, t=LABELS["es"]):
+    mono_style = ParagraphStyle("CellMono", parent=cell_style, fontName=FONTS["mono"])
     """Agrega la sección de Timeline al PDF."""
     if not timeline:
         return
@@ -86,13 +125,13 @@ def _add_timeline_section(story, timeline, cell_hdr, cell_style, heading_style, 
     ]]
     for entry in timeline:
         rows.append([
-            _cell(html.escape(entry.get("time", "")),                       cell_style),
+            _cell(html.escape(entry.get("time", "")),                       mono_style),
             _cell(html.escape(entry.get("event", "")),                      cell_style),
             _cell(html.escape(event_type_name(entry.get("type"), t)),          cell_style),
         ])
     t = Table(rows, colWidths=col_w, repeatRows=1)
     t.setStyle(TableStyle([
-        ("BACKGROUND",   (0, 0), (-1, 0),  ACCENT),
+        ("BACKGROUND",   (0, 0), (-1, 0),  INK),
         ("ROWBACKGROUNDS",(0, 1),(-1, -1), [CARD_BG, BG]),
         ("GRID",         (0, 0), (-1, -1), 0.4, BORDER),
         ("VALIGN",       (0, 0), (-1, -1), "TOP"),
@@ -147,7 +186,7 @@ def _add_evidence_section(story, evidence_lines, body_style, heading_style, t=LA
     story.append(Paragraph(t["evidence"], heading_style))
     for line in evidence_lines:
         story.append(Paragraph(
-            f"• <font name='Courier' size='8'>{html.escape(str(line))}</font>",
+            f"• <font name='{FONTS['mono']}' size='8'>{html.escape(str(line))}</font>",
             body_style
         ))
     story.append(Spacer(1, 4))
@@ -164,7 +203,7 @@ def _add_security_and_confidence(story, security_assessment, confidence_level, a
     detected = "no"
     if security_assessment:
         detected = security_assessment.get("detected", "no")
-        color_map = {"yes": "D63031", "suspicious": "F39C12", "no": "27AE60"}
+        color_map = {"yes": RED, "suspicious": OCHRE, "no": GREEN}
         label_map = t["security_state"]
         color_hex = color_map.get(detected, "555555")
         label = label_map.get(detected, detected.upper())
@@ -196,7 +235,7 @@ def _add_security_and_confidence(story, security_assessment, confidence_level, a
             ("BACKGROUND",   (0, 0), (0, -1), lbl_bg),
             ("BACKGROUND",   (1, 0), (1, -1), BG),
             ("GRID",         (0, 0), (-1, -1), 0.4, BORDER),
-            ("FONTNAME",     (0, 0), (0, -1), "Helvetica-Bold"),
+            ("FONTNAME",     (0, 0), (0, -1), FONTS["bold"]),
             ("VALIGN",       (0, 0), (-1, -1), "TOP"),
             ("LEFTPADDING",  (0, 0), (-1, -1), 6),
             ("RIGHTPADDING", (0, 0), (-1, -1), 6),
@@ -280,7 +319,7 @@ def _add_design_issues_section(story, design_issues, body_style, heading_style, 
     for issue in design_issues:
         if issue and issue.strip():
             story.append(Paragraph(
-                f"<font color='#E17055'><b>•</b></font> {html.escape(str(issue))}",
+                f"<font color='#{RED}'><b>•</b></font> {html.escape(str(issue))}",
                 issue_style,
             ))
     story.append(Spacer(1, 8))
@@ -292,7 +331,7 @@ def _add_sre_metrics_section(story, sre_metrics, heading_style, cell_style, cell
         return
     story.append(Paragraph(t["sre_metrics"], heading_style))
     hdr_style = ParagraphStyle("sre_hdr", parent=cell_style,
-                               fontName="Helvetica-Bold", textColor=colors.white)
+                               fontName=FONTS["bold"], textColor=colors.white)
     rows = [[_cell(t["metric"], hdr_style), _cell(t["target"], hdr_style)]]
     for key, label in t["sre"].items():
         val = sre_metrics.get(key, "")
@@ -303,10 +342,10 @@ def _add_sre_metrics_section(story, sre_metrics, heading_style, cell_style, cell
     if len(rows) > 1:
         t = Table(rows, colWidths=[5 * cm, 12 * cm], repeatRows=1)
         t.setStyle(TableStyle([
-            ("BACKGROUND",    (0, 0), (-1, 0),  ACCENT),
+            ("BACKGROUND",    (0, 0), (-1, 0),  INK),
             ("ROWBACKGROUNDS",(0, 1), (-1, -1), [CARD_BG, BG]),
             ("GRID",          (0, 0), (-1, -1), 0.4, BORDER),
-            ("FONTNAME",      (0, 1), (0, -1),  "Helvetica-Bold"),
+            ("FONTNAME",      (0, 1), (0, -1),  FONTS["bold"]),
             ("VALIGN",        (0, 0), (-1, -1), "TOP"),
             ("LEFTPADDING",   (0, 0), (-1, -1), 6),
             ("RIGHTPADDING",  (0, 0), (-1, -1), 6),
@@ -355,21 +394,23 @@ def generate_pdf(postmortem: dict, created_at: str | None = None, timezone_name:
     )
 
     styles = getSampleStyleSheet()
+    styles["Normal"].fontName = FONTS["body"]
 
-    title_style   = ParagraphStyle("Title",   parent=styles["Normal"], fontSize=15, textColor=TEXT,     spaceAfter=4,  fontName="Helvetica-Bold", leading=19, wordWrap='CJK')
-    heading_style = ParagraphStyle("Heading", parent=styles["Normal"], fontSize=11, textColor=ACCENT,   spaceAfter=4,  spaceBefore=14, fontName="Helvetica-Bold")
+    title_style   = ParagraphStyle("Title",   parent=styles["Normal"], fontSize=17, textColor=TEXT,     spaceAfter=4,  fontName=FONTS["heading"], leading=21, wordWrap='CJK')
+    heading_style = ParagraphStyle("Heading", parent=styles["Normal"], fontSize=11, textColor=ACCENT,   spaceAfter=5,  spaceBefore=16, fontName=FONTS["heading"])
     body_style    = ParagraphStyle("Body",    parent=styles["Normal"], fontSize=9,  textColor=TEXT,     spaceAfter=4,  leading=13)
     small_style   = ParagraphStyle("Small",   parent=styles["Normal"], fontSize=8,  textColor=TEXT_SEC, spaceAfter=2)
     cell_style    = ParagraphStyle("Cell",    parent=styles["Normal"], fontSize=8,  textColor=TEXT,     leading=11,    wordWrap='CJK')
-    cell_hdr      = ParagraphStyle("CellHdr", parent=styles["Normal"], fontSize=8,  textColor=colors.white, fontName="Helvetica-Bold", leading=11)
-    cell_lbl      = ParagraphStyle("CellLbl", parent=styles["Normal"], fontSize=8,  textColor=ACCENT,   fontName="Helvetica-Bold", leading=11)
-    brand_style   = ParagraphStyle("Brand",   parent=styles["Normal"], fontSize=8,  textColor=ACCENT,   fontName="Helvetica-Bold")
-    sev_badge     = ParagraphStyle("SevBadge",parent=styles["Normal"], fontSize=9,  textColor=colors.white, fontName="Helvetica-Bold", alignment=TA_CENTER)
+    cell_hdr      = ParagraphStyle("CellHdr", parent=styles["Normal"], fontSize=8,  textColor=colors.white, fontName=FONTS["bold"], leading=11)
+    cell_lbl      = ParagraphStyle("CellLbl", parent=styles["Normal"], fontSize=8,  textColor=TEXT,   fontName=FONTS["bold"], leading=11)
+    brand_style   = ParagraphStyle("Brand",   parent=styles["Normal"], fontSize=8,  textColor=ACCENT,   fontName=FONTS["heading"])
+    sev_badge     = ParagraphStyle("SevBadge",parent=styles["Normal"], fontSize=9,  textColor=colors.white, fontName=FONTS["bold"], alignment=TA_CENTER)
 
     postmortem = _pdf_safe(localize_fixed_phrases(postmortem))
     t = labels_for(postmortem)
     severity  = postmortem.get("severity", "P3")
-    sev_color = SEVERITY_COLORS.get(severity, colors.HexColor("#636E72"))
+    sev_color = SEVERITY_COLORS.get(severity, colors.HexColor(f"#{GREY}"))
+    sev_badge.textColor = SEVERITY_TEXT.get(severity, colors.white)
 
     story = []
 
@@ -419,7 +460,7 @@ def generate_pdf(postmortem: dict, created_at: str | None = None, timezone_name:
     root_cause_text = html.escape(postmortem.get("root_cause", ""))
     root_cause_text = re.sub(
         r"\b(" + "|".join(re.escape(kw) for kw in ROOT_CAUSE_KEYWORDS) + r"):",
-        lambda m: f"<b><font color='#5B3FB0'>{m.group(1)}:</font></b>",
+        lambda m: f"<b><font color='#{RED}'>{m.group(1)}:</font></b>",
         root_cause_text,
     )
     story.append(Paragraph(root_cause_text, body_style))
@@ -487,11 +528,21 @@ def generate_pdf(postmortem: dict, created_at: str | None = None, timezone_name:
         heading_style, cell_style, cell_lbl, t,
     )
 
-    # ── Footer ───────────────────────────────────────────────────────
-    story.append(HRFlowable(width="100%", thickness=1, color=BORDER, spaceBefore=14))
-    story.append(Paragraph(
-        t["footer"].format(brand=f"<b>Postmortem.ai</b> ({REPO_URL})"),
-        small_style))
+    # ── Pie en cada página: aviso, enlace y número de página ─────────
+    footer = Paragraph(t["footer"].format(brand=f"<b>Postmortem.ai</b> ({REPO_URL})"), small_style)
 
-    doc.build(story)
+    def draw_footer(canvas, document):
+        canvas.saveState()
+        canvas.setStrokeColor(BORDER)
+        canvas.setLineWidth(0.6)
+        y = document.bottomMargin - 0.5 * cm
+        canvas.line(document.leftMargin, y, document.leftMargin + document.width, y)
+        _, height = footer.wrap(document.width - 1.2 * cm, document.bottomMargin)
+        footer.drawOn(canvas, document.leftMargin, y - 0.15 * cm - height)
+        canvas.setFont(FONTS["mono"], 7.5)
+        canvas.setFillColor(TEXT_SEC)
+        canvas.drawRightString(document.leftMargin + document.width, y - 0.15 * cm - 8, str(document.page))
+        canvas.restoreState()
+
+    doc.build(story, onFirstPage=draw_footer, onLaterPages=draw_footer)
     return buffer.getvalue()
