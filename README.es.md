@@ -12,6 +12,8 @@ Postmortem.ai convierte logs, stacktraces o una descripción del incidente en un
 
 Español e inglés · Sin registro · Se ejecuta en local (ver [Inicio rápido](#inicio-rápido))
 
+![Pegar logs, generar, revisar la causa raíz y exportar el PDF (interfaz en inglés)](./docs/screenshots/demo.gif)
+
 ## Por qué existe
 
 Después de un incidente, el equipo tiene logs, mensajes de chat y memoria. Escribir el postmortem lleva horas y suele quedarse a medias, justo cuando más importa aprender. Postmortem.ai hace el primer borrador para que el equipo dedique su tiempo a revisarlo y decidir, no a transcribir.

@@ -12,6 +12,8 @@ Postmortem.ai turns logs, stack traces or an incident description into a structu
 
 Spanish and English UI · No sign-up · Runs locally (see [Quick start](#quick-start))
 
+![Paste logs, generate, review the root cause and export the PDF](./docs/screenshots/demo.gif)
+
 ## Why
 
 After an incident, a team has logs, chat messages and memory. Writing the postmortem takes hours and is often left unfinished, right when learning matters most. Postmortem.ai writes the first draft so the team can spend its time reviewing and deciding instead of transcribing.
