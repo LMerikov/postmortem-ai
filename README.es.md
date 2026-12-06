@@ -10,6 +10,8 @@
 
 Postmortem.ai convierte logs, stacktraces o una descripción del incidente en un postmortem estructurado: timeline, causa raíz, impacto, tareas de seguimiento y recomendaciones de monitoreo. El resultado se exporta en PDF o Markdown.
 
+**[Prueba la demo en línea →](https://postmortem-ai-demo.onrender.com)** (modo demo: cinco incidentes de ejemplo, sin registro; la primera visita puede tardar un minuto mientras el servidor gratuito despierta)
+
 Español e inglés · Sin registro · Se ejecuta en local (ver [Inicio rápido](#inicio-rápido))
 
 ![Pegar logs, generar, revisar la causa raíz y exportar el PDF (interfaz en inglés)](./docs/screenshots/demo.gif)
