@@ -10,7 +10,7 @@ postmortem in Spanish and English ("postmortem": {"es": ..., "en": ...}).
 The script fills in only the languages that are missing, so to regenerate
 one, delete that key (or the whole file and write a new one with just
 "logs"). Both languages should end with the same severity; the backend
-tests check it. Logs for 01-04 must match examples/logs/ (also tested).
+tests check it. Logs with a matching file in examples/logs/ must be identical (also tested).
 """
 import json
 import os

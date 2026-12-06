@@ -1,0 +1,127 @@
+{
+  "logs": "2026-09-22 09:55:00 INFO  [queue] name=invoice-email producers_per_min=120 processed_per_min=119 depth=14 oldest_age_s=7\n2026-09-22 10:00:00 INFO  [deploy] invoice-worker rollout started config=fixture-v2\n2026-09-22 10:00:11 INFO  [invoice-worker] started replicas=4 concurrency_per_replica=1 previous_concurrency_per_replica=8\n2026-09-22 10:01:00 WARN  [queue] name=invoice-email producers_per_min=120 processed_per_min=16 depth=118 oldest_age_s=57\n2026-09-22 10:03:00 WARN  [queue] name=invoice-email producers_per_min=121 processed_per_min=16 depth=326 oldest_age_s=175\n2026-09-22 10:05:00 WARN  [alert] InvoiceEmailQueueAgeHigh oldest_age_s=292 threshold_s=180\n2026-09-22 10:06:12 INFO  [checkout] invoice-email enqueue succeeded; delivery delayed for synthetic order fixture-001\n2026-09-22 10:07:00 INFO  [invoice-worker] downstream mail stub healthy success_rate=100% average_job_s=15\n2026-09-22 10:08:21 INFO  [ops] config diff found: WORKER_CONCURRENCY changed from 8 to 1 during rollout\n2026-09-22 10:09:00 INFO  [deploy] restored WORKER_CONCURRENCY=8 on all four replicas\n2026-09-22 10:10:00 INFO  [queue] name=invoice-email producers_per_min=120 processed_per_min=128 depth=958 oldest_age_s=541\n2026-09-22 10:11:00 INFO  [ops] temporarily scaled invoice-worker from 4 to 8 replicas to drain backlog\n2026-09-22 10:12:00 INFO  [queue] name=invoice-email producers_per_min=120 processed_per_min=256 depth=822 oldest_age_s=491\n2026-09-22 10:19:00 INFO  [queue] name=invoice-email producers_per_min=120 processed_per_min=120 depth=0 oldest_age_s=0\n2026-09-22 10:20:00 INFO  [alert] InvoiceEmailQueueAgeHigh resolved; invoice-worker returned to 4 replicas\n",
+  "postmortem": {
+    "es": {
+      "language": "es",
+      "title": "Envío de correos de facturas demorado por acumulación en la cola",
+      "severity": "P2",
+      "summary": "Un despliegue ralentizó el procesamiento de la cola. Los correos de facturas seguían entrando, pero se entregaron con retraso hasta vaciar la cola.",
+      "timeline": [
+        {
+          "time": "10:00:11",
+          "type": "info",
+          "event": "Los workers arrancaron con menos concurrencia."
+        },
+        {
+          "time": "10:05:00",
+          "type": "warning",
+          "event": "El mensaje más antiguo superó el umbral de alerta."
+        },
+        {
+          "time": "10:09:00",
+          "type": "info",
+          "event": "Se restauró la concurrencia anterior."
+        },
+        {
+          "time": "10:11:00",
+          "type": "info",
+          "event": "Se amplió temporalmente el número de réplicas."
+        },
+        {
+          "time": "10:19:00",
+          "type": "info",
+          "event": "Se vació la cola."
+        }
+      ],
+      "root_cause": "El despliegue redujo la concurrencia de ocho a una tarea por réplica. La cola procesaba 16 tareas por minuto mientras seguían llegando unas 120; el servicio de correo simulado seguía sano.",
+      "impact": {
+        "services_affected": [
+          "invoice-worker"
+        ],
+        "users_affected": "Destinatarios de los correos de facturas en cola",
+        "duration": "Unos 19 minutos hasta vaciar la cola"
+      },
+      "actions_taken": [
+        "Se restauraron ocho tareas concurrentes por réplica.",
+        "Se duplicó temporalmente el número de réplicas para vaciar la cola."
+      ],
+      "action_items": [
+        {
+          "description": "Añadir una comprobación de despliegue que detecte reducciones no previstas de concurrencia.",
+          "priority": "HIGH",
+          "owner": "Billing platform"
+        }
+      ],
+      "monitoring_recommendations": [
+        "Alertar si aumenta la antigüedad del mensaje más antiguo y la entrada supera de forma sostenida al procesamiento."
+      ],
+      "evidence_lines": [
+        "2026-09-22 10:00:11 INFO  [invoice-worker] started replicas=4 concurrency_per_replica=1 previous_concurrency_per_replica=8",
+        "2026-09-22 10:01:00 WARN  [queue] name=invoice-email producers_per_min=120 processed_per_min=16 depth=118 oldest_age_s=57",
+        "2026-09-22 10:08:21 INFO  [ops] config diff found: WORKER_CONCURRENCY changed from 8 to 1 during rollout",
+        "2026-09-22 10:19:00 INFO  [queue] name=invoice-email producers_per_min=120 processed_per_min=120 depth=0 oldest_age_s=0"
+      ]
+    },
+    "en": {
+      "language": "en",
+      "title": "Invoice email delivery delayed by queue backlog",
+      "severity": "P2",
+      "summary": "A deployment slowed queue processing. Invoice emails were still accepted but were delivered late until workers recovered and drained the backlog.",
+      "timeline": [
+        {
+          "time": "10:00:11",
+          "type": "info",
+          "event": "Workers started with lower concurrency."
+        },
+        {
+          "time": "10:05:00",
+          "type": "warning",
+          "event": "The oldest queued message exceeded the alert threshold."
+        },
+        {
+          "time": "10:09:00",
+          "type": "info",
+          "event": "The previous concurrency setting was restored."
+        },
+        {
+          "time": "10:11:00",
+          "type": "info",
+          "event": "Workers were temporarily scaled up."
+        },
+        {
+          "time": "10:19:00",
+          "type": "info",
+          "event": "The queue drained."
+        }
+      ],
+      "root_cause": "The rollout lowered worker concurrency from eight to one per replica. Processing fell to 16 jobs per minute while about 120 continued arriving; the mail stub remained healthy.",
+      "impact": {
+        "services_affected": [
+          "invoice-worker"
+        ],
+        "users_affected": "Recipients of queued invoice emails",
+        "duration": "About 19 minutes until the queue drained"
+      },
+      "actions_taken": [
+        "Restored eight concurrent jobs per replica.",
+        "Temporarily doubled the number of replicas to clear the backlog."
+      ],
+      "action_items": [
+        {
+          "description": "Add a rollout check that flags unintended reductions in worker concurrency.",
+          "priority": "HIGH",
+          "owner": "Billing platform"
+        }
+      ],
+      "monitoring_recommendations": [
+        "Alert on rising age of the oldest message and a sustained gap between enqueue and processing rates."
+      ],
+      "evidence_lines": [
+        "2026-09-22 10:00:11 INFO  [invoice-worker] started replicas=4 concurrency_per_replica=1 previous_concurrency_per_replica=8",
+        "2026-09-22 10:01:00 WARN  [queue] name=invoice-email producers_per_min=120 processed_per_min=16 depth=118 oldest_age_s=57",
+        "2026-09-22 10:08:21 INFO  [ops] config diff found: WORKER_CONCURRENCY changed from 8 to 1 during rollout",
+        "2026-09-22 10:19:00 INFO  [queue] name=invoice-email producers_per_min=120 processed_per_min=120 depth=0 oldest_age_s=0"
+      ]
+    }
+  }
+}

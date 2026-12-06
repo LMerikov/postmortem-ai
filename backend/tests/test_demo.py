@@ -35,7 +35,7 @@ def demo_app(tmp_path, monkeypatch):
 
 def test_every_example_has_both_languages_with_the_same_severity():
     examples = demo._load()
-    assert len(examples) == 5
+    assert len(examples) == 6
     for ex in examples:
         es, en = ex["postmortem"]["es"], ex["postmortem"]["en"]
         assert es["language"] == "es"
@@ -68,8 +68,9 @@ def test_demo_endpoint_lists_examples(demo_app):
     assert demo_app.get("/api/health").get_json()["demo"] is True
 
 
-def test_demo_analyze_returns_stored_postmortem_in_requested_language(demo_app):
-    ex = demo._load()[3]
+@pytest.mark.parametrize("example_id", ["03-tls-certificate-expired", "05-queue-backlog"])
+def test_demo_analyze_returns_stored_postmortem_in_requested_language(demo_app, example_id):
+    ex = next(item for item in demo._load() if item["id"] == example_id)
     resp = demo_app.post("/api/analyze", json={"content": ex["logs"], "language": "en"}, headers=CLIENT)
     assert resp.status_code == 200
     body = resp.get_json()
