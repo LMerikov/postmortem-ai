@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security issue / Problema de seguridad
+    url: https://github.com/LMerikov/postmortem-ai/blob/main/CONTRIBUTING.md#security-issues
+    about: Do not post exploit details publicly. / No publiques detalles de un fallo de seguridad.
+  - name: Good first issues / Issues para empezar
+    url: https://github.com/LMerikov/postmortem-ai/labels/good%20first%20issue
+    about: Small tasks to start contributing. / Tareas pequeñas para empezar a contribuir.
