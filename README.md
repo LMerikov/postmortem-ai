@@ -1,45 +1,45 @@
 # Postmortem.ai
 
-![Postmortem.ai convierte logs caóticos en un postmortem listo para revisar](./frontend/public/og.png)
+**English** · [Español](README.es.md)
+
+![Postmortem.ai turns messy logs into a postmortem ready for review](./frontend/public/og.png)
 
 [![CI](https://github.com/LMerikov/postmortem-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/LMerikov/postmortem-ai/actions/workflows/ci.yml)
 
-> De logs caóticos a un postmortem listo para revisar.
+> From messy logs to a postmortem ready for review.
 
-Postmortem.ai convierte logs, stacktraces o una descripción del incidente en un postmortem estructurado: timeline, causa raíz, impacto, tareas de seguimiento y recomendaciones de monitoreo. El resultado se exporta en PDF o Markdown.
+Postmortem.ai turns logs, stack traces or an incident description into a structured postmortem: timeline, root cause, impact, follow-up tasks and monitoring recommendations. Export it as PDF or Markdown.
 
-Español e inglés · Sin registro · Se ejecuta en local (ver [Inicio rápido](#inicio-rápido))
+Spanish and English UI · No sign-up · Runs locally (see [Quick start](#quick-start))
 
-*English summary: paste logs or a stack trace, get a structured incident postmortem (timeline, root cause, impact, follow-ups) you can export as PDF or Markdown. The UI is available in Spanish and English.*
+## Why
 
-## Por qué existe
+After an incident, a team has logs, chat messages and memory. Writing the postmortem takes hours and is often left unfinished, right when learning matters most. Postmortem.ai writes the first draft so the team can spend its time reviewing and deciding instead of transcribing.
 
-Después de un incidente, el equipo tiene logs, mensajes de chat y memoria. Escribir el postmortem lleva horas y suele quedarse a medias, justo cuando más importa aprender. Postmortem.ai hace el primer borrador para que el equipo dedique su tiempo a revisarlo y decidir, no a transcribir.
+The model proposes; the team validates. The document separates the initial trigger from the symptoms it caused, so the discussion starts with the cause and not the noise.
 
-El modelo propone; el equipo valida. El documento separa el disparador inicial de los síntomas que provocó, para que la discusión empiece por la causa y no por el ruido.
+## How it works
 
-## Recorrido
+1. Paste logs, drop a `.log`, `.txt` or `.json` file, or describe what happened.
+2. Press the generate button or `Ctrl/⌘ + Enter`.
+3. The server filters noise, looks for a similar earlier analysis from your browser and, if there is none, asks the model.
+4. Review the result: severity and root cause first, then summary, timeline, evidence, impact and tasks.
+5. It is a model draft: check every point against the logs, tick the tasks and mark it as reviewed. Those marks stay in your browser.
+6. Export to PDF or Markdown, or copy the JSON into your ticketing tool.
+7. Come back from **History**, which only lists what this browser generated.
 
-1. Pega logs, arrastra un archivo `.log`, `.txt` o `.json`, o describe lo que pasó.
-2. Pulsa **Generar postmortem** o `Ctrl/⌘ + Enter`.
-3. El servidor filtra ruido, busca un análisis similar previo de tu navegador y, si no lo hay, consulta al modelo.
-4. Revisa el resultado: la cabecera muestra la severidad y la causa raíz; debajo van resumen, timeline, causa raíz (con la conclusión primero y la evidencia línea a línea), impacto y tareas. Lecciones, monitoreo y acciones tomadas vienen plegadas. En móvil, un selector salta entre secciones.
-5. Es un borrador del modelo: verifica cada punto contra los logs, marca las tareas y pulsa **Marcar como revisado**. Esas marcas se guardan solo en tu navegador.
-6. Exporta a PDF o Markdown, o copia el JSON a tu herramienta de tickets.
-7. Vuelve a él desde **Historial**, que solo muestra lo que generaste en este navegador e indica cuáles faltan por revisar.
+![Home page](docs/screenshots/homepage.jpg)
 
-![Página principal](docs/screenshots/homepage.jpg)
+![Result with side index](docs/screenshots/resultado.jpg)
 
-![Resultado con índice lateral](docs/screenshots/resultado.jpg)
+![Per-browser private history](docs/screenshots/historial.jpg)
 
-![Historial privado por navegador](docs/screenshots/historial.jpg)
+## Quick start
 
-## Inicio rápido
+### Requirements
 
-### Requisitos
-
-- Python 3.11 o posterior y Node.js 20 o posterior.
-- Una clave de [Groq](https://console.groq.com) o de [Anthropic](https://console.anthropic.com). Con las dos, Claude actúa como respaldo de Groq.
+- Python 3.11+ and Node.js 20+.
+- A [Groq](https://console.groq.com) or [Anthropic](https://console.anthropic.com) API key. With both, Claude is the fallback for Groq.
 
 ### Backend
 
@@ -48,18 +48,13 @@ cd backend
 python3 -m venv venv
 source venv/bin/activate        # Windows: venv\Scripts\activate
 pip install -r requirements-dev.txt
-cp .env.example .env            # Agrega GROQ_API_KEY y/o ANTHROPIC_API_KEY
+cp .env.example .env            # Add GROQ_API_KEY and/or ANTHROPIC_API_KEY
 python app.py                   # http://127.0.0.1:5000
 ```
 
-En macOS el puerto 5000 lo ocupa el Receptor AirPlay. Usa otro puerto en el backend y apunta el frontend a él:
-
-```bash
-PORT=5050 python app.py
-VITE_API_TARGET=http://127.0.0.1:5050 npm run dev   # en frontend/
-```
-
 ### Frontend
+
+In a second terminal:
 
 ```bash
 cd frontend
@@ -67,82 +62,87 @@ npm install
 npm run dev                     # http://localhost:5173
 ```
 
-Usa **Cargar ejemplo** para probar con un incidente de pagos ficticio, o **Abrir archivo** con los de [examples/logs](examples/logs) (cuatro incidentes ficticios, de P1 a una caída total P0, con su causa raíz esperada).
+On macOS, the AirPlay Receiver uses port 5000. Run the backend on another port and point the frontend to it:
 
-## Cómo usa la IA
+```bash
+PORT=5050 python app.py                              # in backend/
+VITE_API_TARGET=http://127.0.0.1:5050 npm run dev    # in frontend/
+```
 
-- **Groq con GPT-OSS 120B** (`openai/gpt-oss-120b`) es el proveedor principal: rápido, con JSON fiable y razonamiento en esfuerzo bajo. Se cambia con `GROQ_MODEL`.
-- **Plan gratuito de Groq.** El límite es de 8.000 tokens por minuto (`GROQ_TPM_LIMIT`): el servidor recorta la entrada para caber, cae a `openai/gpt-oss-20b` (`GROQ_FALLBACK_MODEL`) si el principal se satura y, si aun así hay límite, responde 429 con el tiempo de espera y la interfaz reintenta sola.
-- **Anthropic Claude** entra como respaldo si Groq falla o no está configurado.
-- Antes de llamar al modelo, un **filtro local** quita líneas `INFO`/`DEBUG`, hashes, UUIDs y direcciones de memoria. Si no queda señal de incidente, responde sin gastar una llamada.
-- Una **caché por similitud** reutiliza un análisis previo cuando los logs son casi iguales, solo dentro del mismo navegador.
+To try it without your own logs, use the built-in example button or open one of the files in [examples/logs](examples/logs): four fictional incidents with their expected root cause.
 
-La respuesta del modelo debe ser JSON con un esquema fijo. Si no lo es, el análisis falla con un error visible; la interfaz nunca rellena huecos con contenido inventado.
+## How it uses AI
 
-## Arquitectura
+- **Groq with GPT-OSS 120B** (`openai/gpt-oss-120b`) is the primary provider. Change it with `GROQ_MODEL`.
+- **Groq free tier:** the limit is 8,000 tokens per minute (`GROQ_TPM_LIMIT`). The server trims the input to fit, falls back to `openai/gpt-oss-20b` (`GROQ_FALLBACK_MODEL`) when the primary is saturated and, if still limited, answers 429 with the wait time so the UI can retry.
+- **Anthropic Claude** takes over if Groq fails or is not configured.
+- Before calling a model, a **local filter** drops `INFO`/`DEBUG` lines, hashes, UUIDs and memory addresses. If no incident signal remains, it answers without making a call.
+- A **similarity cache** reuses an earlier analysis when logs are nearly identical, only within the same browser.
 
-| Capa | Tecnología |
-|------|------------|
-| Interfaz | React 18, Vite, Tailwind CSS, i18next, Framer Motion |
+The model must answer with JSON matching a fixed schema. If it does not, the analysis fails with a visible error; the UI never fills gaps with invented content.
+
+## Architecture
+
+| Layer | Technology |
+|-------|------------|
+| UI | React 18, Vite, Tailwind CSS, i18next, Framer Motion |
 | API | Flask 3, Gunicorn, Flask-Limiter |
-| IA | Groq (GPT-OSS 120B) y Anthropic Claude |
-| Datos | PostgreSQL en producción, SQLite en local |
-| Exportación | ReportLab (PDF) y Markdown |
-| Despliegue | Docker, Nginx y PostgreSQL (ver [Despliegue](#despliegue)) |
+| AI | Groq (GPT-OSS 120B) and Anthropic Claude |
+| Data | PostgreSQL in production, SQLite locally |
+| Export | ReportLab (PDF) and Markdown |
+| Deployment | Docker, Nginx and PostgreSQL |
 
-Flujo, límites de confianza y decisiones en [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md).
+Flow, trust boundaries and decisions are in [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md) (Spanish).
 
-## Privacidad y seguridad
+## Privacy and security
 
-- **Historial privado por navegador.** Cada navegador tiene un identificador anónimo; el servidor guarda solo su hash. Nadie ve ni borra los postmortems de otra persona, y la caché no mezcla resultados entre navegadores.
-- **Enlaces compartibles.** Quien tenga el enlace de un postmortem puede abrirlo, como en un documento compartido.
-- **La revisión es local.** Las tareas marcadas y el estado "revisado" viven en el `localStorage` de cada navegador (solo identificadores y marcas, nunca el contenido). No se comparten con quien abra el enlace ni aparecen en las exportaciones.
-- **Tus logs salen hacia Groq o Anthropic** para generar el análisis. Quita contraseñas, tokens y datos personales antes de pegar.
-- Las claves de API viven solo en `backend/.env`, que Git ignora.
-- CSP estricta, sin cookies, límite de peticiones por IP y fuentes servidas desde el propio dominio.
+- **Per-browser private history.** Each browser has an anonymous ID; the server stores only its hash.
+- **Shareable links.** Anyone with a postmortem link can open it.
+- **Review state is local.** Ticked tasks and the "reviewed" mark live in `localStorage` and are not shared or exported.
+- **Your logs are sent to Groq or Anthropic** to generate the analysis. Remove passwords, tokens and personal data before pasting.
+- API keys live only in `backend/.env`, which Git ignores.
+- Strict CSP, no cookies, per-IP rate limiting and self-hosted fonts.
 
 ## API
 
-| Método | Ruta | Descripción |
+| Method | Path | Description |
 |--------|------|-------------|
-| POST | `/api/analyze` | Analiza logs y devuelve `{ id, postmortem }` |
-| GET | `/api/postmortems` | Historial del navegador (`X-Client-Id`) |
-| GET | `/api/postmortems/:id` | Un postmortem por enlace |
-| DELETE | `/api/postmortems/:id` | Borra si pertenece al navegador |
-| POST | `/api/export/markdown` | Exporta a Markdown |
-| POST | `/api/export/pdf` | Exporta a PDF |
-| GET | `/api/dashboard` | Resumen del navegador (`X-Client-Id`): totales, severidades y tipos de error |
-| GET | `/api/stats` | Contador global de postmortems generados, sin contenido |
-| GET | `/api/health` | Estado del servicio |
+| POST | `/api/analyze` | Analyzes logs, returns `{ id, postmortem }` |
+| GET | `/api/postmortems` | This browser's history (`X-Client-Id`) |
+| GET | `/api/postmortems/:id` | One postmortem by link |
+| DELETE | `/api/postmortems/:id` | Deletes it if this browser owns it |
+| POST | `/api/export/markdown` | Markdown export |
+| POST | `/api/export/pdf` | PDF export |
+| GET | `/api/dashboard` | This browser's totals, severities and error types |
+| GET | `/api/stats` | Global count of generated postmortems, no content |
+| GET | `/api/health` | Service status |
 
-## Verificación
+## Checks
 
 ```bash
-cd frontend && npm run check          # ESLint + build de producción
-cd backend && python -m pytest tests  # Aislamiento entre navegadores y migración
-python scripts/e2e.py                 # Punta a punta con un modelo real (ver cabecera del script)
+cd frontend && npm run check          # ESLint + production build
+cd backend && python -m pytest tests  # Backend tests
+python scripts/e2e.py                 # End to end with a real model (see the script header)
 ```
 
-GitHub Actions ejecuta los dos primeros en cada push y pull request, con dependencias del backend fijadas por hash (`requirements-dev.lock`).
+GitHub Actions runs the first two on pushes to `main` and on every pull request.
 
-## Despliegue
+## Contributing
 
-El proyecto se desarrolló para la Hackathon CubePath 2026 de [midudev](https://github.com/midudev) × CubePath y estuvo desplegado en un VPS con Docker, Nginx y PostgreSQL. Hoy vive solo en este repositorio; `deploy/setup.sh` documenta cómo levantarlo en un VPS propio.
+Contributions are welcome, in English or Spanish. Start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
-```
-Internet → Nginx (TLS) → Docker
-                          ├── Flask + Gunicorn (sirve también el build del frontend)
-                          └── PostgreSQL
-```
+## Deployment
 
-Configura `backend/.env` con tus claves (ver `backend/.env.example`). La tabla de postmortems y la caché se migran solas al arrancar (columna `owner_hash`).
+The project was built for the CubePath 2026 Hackathon by [midudev](https://github.com/midudev) × CubePath and ran on a VPS with Docker, Nginx and PostgreSQL. Today it lives only in this repository; `deploy/setup.sh` documents how to run it on your own VPS. Configure `backend/.env` with your keys (see `backend/.env.example`).
 
-## Diseño y producto
+## Design and product
 
-- [PRODUCT.md](PRODUCT.md): para quién es, principios y restricciones.
-- [DESIGN.md](DESIGN.md): el sistema visual "Catálogo numerado" (negro mate, bloques de severidad, traza polar calculada con los datos del incidente).
-- [docs/UX_AUDIT.md](docs/UX_AUDIT.md): auditoría de usabilidad y su seguimiento.
+These documents are in Spanish: [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md) and [docs/UX_AUDIT.md](docs/UX_AUDIT.md).
 
-## Autor
+## Author
 
-Hecho por **Luis Merino**. Formato inspirado en el [Google SRE Book](https://sre.google/sre-book/postmortem-culture/).
+Made by **Luis Merino**. Format inspired by the [Google SRE Book](https://sre.google/sre-book/postmortem-culture/).
+
+## License
+
+[MIT](LICENSE)
