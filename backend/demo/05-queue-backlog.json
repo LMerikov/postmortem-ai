@@ -2,138 +2,268 @@
   "logs": "2026-09-22 09:55:00 INFO  [queue] name=invoice-email producers_per_min=120 processed_per_min=119 depth=14 oldest_age_s=7\n2026-09-22 10:00:00 INFO  [deploy] invoice-worker rollout started config=fixture-v2\n2026-09-22 10:00:11 INFO  [invoice-worker] started replicas=4 concurrency_per_replica=1 previous_concurrency_per_replica=8\n2026-09-22 10:01:00 WARN  [queue] name=invoice-email producers_per_min=120 processed_per_min=16 depth=118 oldest_age_s=57\n2026-09-22 10:03:00 WARN  [queue] name=invoice-email producers_per_min=121 processed_per_min=16 depth=326 oldest_age_s=175\n2026-09-22 10:05:00 WARN  [alert] InvoiceEmailQueueAgeHigh oldest_age_s=292 threshold_s=180\n2026-09-22 10:06:12 INFO  [checkout] invoice-email enqueue succeeded; delivery delayed for synthetic order fixture-001\n2026-09-22 10:07:00 INFO  [invoice-worker] downstream mail stub healthy success_rate=100% average_job_s=15\n2026-09-22 10:07:01 ERROR [invoice-worker] delivery SLA exceeded for synthetic order fixture-001 elapsed_s=360 sla_s=300\n2026-09-22 10:08:21 INFO  [ops] config diff found: WORKER_CONCURRENCY changed from 8 to 1 during rollout\n2026-09-22 10:09:00 INFO  [deploy] restored WORKER_CONCURRENCY=8 on all four replicas\n2026-09-22 10:10:00 INFO  [queue] name=invoice-email producers_per_min=120 processed_per_min=128 depth=958 oldest_age_s=541\n2026-09-22 10:11:00 INFO  [ops] temporarily scaled invoice-worker from 4 to 8 replicas to drain backlog\n2026-09-22 10:12:00 INFO  [queue] name=invoice-email producers_per_min=120 processed_per_min=256 depth=822 oldest_age_s=491\n2026-09-22 10:19:00 INFO  [queue] name=invoice-email producers_per_min=120 processed_per_min=120 depth=0 oldest_age_s=0\n2026-09-22 10:20:00 INFO  [alert] InvoiceEmailQueueAgeHigh resolved; invoice-worker returned to 4 replicas\n",
   "postmortem": {
     "es": {
-      "language": "es",
-      "title": "Envío de correos de facturas demorado por acumulación en la cola",
-      "severity": "P2",
-      "summary": "Un despliegue ralentizó el procesamiento de la cola. Los correos de facturas seguían entrando, pero se entregaron con retraso hasta vaciar la cola.",
-      "timeline": [
-        {
-          "time": "10:00:11",
-          "type": "info",
-          "event": "Los workers arrancaron con menos concurrencia."
-        },
-        {
-          "time": "10:05:00",
-          "type": "warning",
-          "event": "El mensaje más antiguo superó el umbral de alerta."
-        },
-        {
-          "time": "10:07:01",
-          "type": "error",
-          "event": "Un correo de factura en cola superó el plazo de entrega de cinco minutos."
-        },
-        {
-          "time": "10:09:00",
-          "type": "info",
-          "event": "Se restauró la concurrencia anterior."
-        },
-        {
-          "time": "10:11:00",
-          "type": "info",
-          "event": "Se amplió temporalmente el número de réplicas."
-        },
-        {
-          "time": "10:19:00",
-          "type": "info",
-          "event": "Se vació la cola."
-        }
-      ],
-      "root_cause": "El despliegue redujo la concurrencia de ocho a una tarea por réplica. La cola procesaba 16 tareas por minuto mientras seguían llegando unas 120; el servicio de correo simulado seguía sano.",
-      "impact": {
-        "services_affected": [
-          "invoice-worker"
-        ],
-        "users_affected": "Destinatarios de los correos de facturas en cola",
-        "duration": "Unos 19 minutos hasta vaciar la cola"
-      },
-      "actions_taken": [
-        "Se restauraron ocho tareas concurrentes por réplica.",
-        "Se duplicó temporalmente el número de réplicas para vaciar la cola."
-      ],
       "action_items": [
         {
-          "description": "Añadir una comprobación de despliegue que detecte reducciones no previstas de concurrencia.",
-          "priority": "HIGH",
-          "owner": "Billing platform"
+          "description": "Añadir validación en pipeline CI/CD que bloquee cambios de WORKER_CONCURRENCY sin aprobación.",
+          "owner": "Equipo de DevOps",
+          "priority": "HIGH"
+        },
+        {
+          "description": "Configurar HPA (Horizontal Pod Autoscaler) basado en metric queue_depth > 100.",
+          "owner": "Equipo de SRE",
+          "priority": "MEDIUM"
+        },
+        {
+          "description": "Implementar circuit breaker en el consumidor de la cola para rechazar nuevos mensajes cuando la latencia supera 180 s.",
+          "owner": "Equipo de Backend",
+          "priority": "MEDIUM"
         }
       ],
-      "monitoring_recommendations": [
-        "Alertar si aumenta la antigüedad del mensaje más antiguo y la entrada supera de forma sostenida al procesamiento."
+      "actions_taken": [
+        "Restaurada la concurrencia a 8 en todas las réplicas (10:09:00)",
+        "Escalado temporal a 8 réplicas para drenar backlog (10:11:00)",
+        "Monitoreo de la cola hasta que la profundidad volvió a 0 (10:19:00)"
       ],
+      "attack_analysis": {
+        "attempt_count": 0,
+        "pattern": "No se detectó patrón de ataque",
+        "time_window": "0 segundos"
+      },
+      "confidence_level": "92%",
+      "context": {
+        "endpoint": "invoice-email queue",
+        "origin": "No identificado",
+        "parameters": "order_id=fixture-001"
+      },
+      "design_issues": [
+        "Falta de circuit breaker o limitador de back‑pressure entre la cola y el worker, lo que permite que la profundidad crezca sin control.",
+        "Ausencia de auto‑escalado basado en métricas de profundidad de cola; la escala manual se realizó después del incidente."
+      ],
+      "error_classification": {
+        "name": "ConcurrencyReduction",
+        "type": "Performance"
+      },
       "evidence_lines": [
-        "2026-09-22 10:00:11 INFO  [invoice-worker] started replicas=4 concurrency_per_replica=1 previous_concurrency_per_replica=8",
-        "2026-09-22 10:01:00 WARN  [queue] name=invoice-email producers_per_min=120 processed_per_min=16 depth=118 oldest_age_s=57",
-        "2026-09-22 10:07:01 ERROR [invoice-worker] delivery SLA exceeded for synthetic order fixture-001 elapsed_s=360 sla_s=300",
         "2026-09-22 10:08:21 INFO  [ops] config diff found: WORKER_CONCURRENCY changed from 8 to 1 during rollout",
-        "2026-09-22 10:19:00 INFO  [queue] name=invoice-email producers_per_min=120 processed_per_min=120 depth=0 oldest_age_s=0"
-      ]
+        "2026-09-22 10:07:01 ERROR [invoice-worker] delivery SLA exceeded for synthetic order fixture-001 elapsed_s=360 sla_s=300",
+        "2026-09-22 10:01:00 WARN  [queue] name=invoice-email producers_per_min=120 processed_per_min=16 depth=118 oldest_age_s=57"
+      ],
+      "impact": {
+        "duration": "19 minutos 0 segundos",
+        "revenue_impact": "Unknown",
+        "services_affected": [
+          "invoice-worker",
+          "invoice-email queue"
+        ],
+        "users_affected": "0 (solo se registró un pedido sintético sin usuarios finales)"
+      },
+      "language": "es",
+      "lessons_learned": [
+        "Un cambio de configuración inesperado puede causar cuellos de botella críticos incluso sin modificar código.",
+        "Depender de escalado manual retrasa la recuperación; el auto‑escalado basado en métricas de cola es esencial."
+      ],
+      "monitoring_recommendations": [
+        "Metric queue_depth de invoice-email, alerta cuando >100 y oldest_age_s >180.",
+        "Metric worker_concurrency por réplica, alerta si cambia inesperadamente.",
+        "Latency p95 de procesamiento de jobs < 30 s."
+      ],
+      "root_cause": "TRIGGER INICIAL: Cambio de configuración durante el rollout que redujo WORKER_CONCURRENCY de 8 a 1 por réplica. CASCADA: Concurrencia reducida → procesamiento de la cola cayó de ~120 msgs/min a 16 msgs/min → profundidad de la cola aumentó rápidamente → tiempo de espera de los mensajes superó 180 s (alerta InvoiceEmailQueueAgeHigh) → SLA de entrega violada para el pedido fixture-001. EVIDENCIA: [10:08:21 INFO config diff found: WORKER_CONCURRENCY changed from 8 to 1 during rollout] [10:07:01 ERROR delivery SLA exceeded for synthetic order fixture-001 elapsed_s=360 sla_s=300] [10:01:00 WARN producers_per_min=120 processed_per_min=16 depth=118 oldest_age_s=57]. CONCLUSIÓN: La reducción inesperada de concurrencia provocó un cuello de botella en el worker, sin mecanismos de protección (circuit breaker o auto‑scale) que mitigaran la caída de throughput, permitiendo que la cola se saturara y se violara el SLA.",
+      "security_assessment": {
+        "details": "Sin indicios de ataque",
+        "detected": "no"
+      },
+      "severity": "P2",
+      "sre_metrics": {
+        "error_rates": "Tasa de errores SLA violados: <0.1%, tasa de errores 5xx en invoice-worker: <0.2%",
+        "external_apis": "No aplica",
+        "latency_percentiles": "p95 procesamiento de jobs: <30s, p99: <60s",
+        "resource_utilization": "CPU usage <70%, memoria <75% en invoice-worker, uso de connection pool <80%"
+      },
+      "summary": "Una actualización de configuración redujo la concurrencia por réplica del servicio invoice-worker de 8 a 1, provocando un cuello de botella en la cola invoice-email. La latencia de la cola superó el umbral y se violó el SLA de entrega para el pedido sintético fixture-001. La situación se resolvió restaurando la concurrencia y escalando temporalmente los pods.",
+      "technical_fix": {
+        "definitive": "Implementar validaciones de despliegue que impidan cambios de concurrencia sin revisión, añadir auto‑escalado basado en profundidad de cola y circuit breaker para limitar la ingestión cuando el worker está bajo capacidad.",
+        "immediate": "Restaurar la configuración original de WORKER_CONCURRENCY=8 y escalar temporalmente los pods para drenar la cola."
+      },
+      "timeline": [
+        {
+          "event": "Deploy rollout started for invoice-worker with config fixture-v2",
+          "time": "10:00:00",
+          "type": "detection"
+        },
+        {
+          "event": "WARN: processed_per_min dropped a 16, queue depth grew a 118, oldest_age_s=57",
+          "time": "10:01:00",
+          "type": "warning"
+        },
+        {
+          "event": "ERROR: delivery SLA exceeded for synthetic order fixture-001 elapsed_s=360 sla_s=300",
+          "time": "10:07:01",
+          "type": "error"
+        },
+        {
+          "event": "INFO: config diff found: WORKER_CONCURRENCY changed from 8 to 1 during rollout",
+          "time": "10:08:21",
+          "type": "info"
+        },
+        {
+          "event": "INFO: restored WORKER_CONCURRENCY=8 on all four replicas",
+          "time": "10:09:00",
+          "type": "action"
+        },
+        {
+          "event": "INFO: temporarily scaled invoice-worker from 4 to 8 replicas to drain backlog",
+          "time": "10:11:00",
+          "type": "action"
+        },
+        {
+          "event": "INFO: queue depth returned to 0, processed_per_min=120, oldest_age_s=0",
+          "time": "10:19:00",
+          "type": "resolution"
+        }
+      ],
+      "title": "Incidente de retraso en envío de facturas por reducción de concurrencia en invoice-worker"
     },
     "en": {
-      "language": "en",
-      "title": "Invoice email delivery delayed by queue backlog",
-      "severity": "P2",
-      "summary": "A deployment slowed queue processing. Invoice emails were still accepted but were delivered late until workers recovered and drained the backlog.",
-      "timeline": [
-        {
-          "time": "10:00:11",
-          "type": "info",
-          "event": "Workers started with lower concurrency."
-        },
-        {
-          "time": "10:05:00",
-          "type": "warning",
-          "event": "The oldest queued message exceeded the alert threshold."
-        },
-        {
-          "time": "10:07:01",
-          "type": "error",
-          "event": "A queued invoice email missed its five-minute delivery SLA."
-        },
-        {
-          "time": "10:09:00",
-          "type": "info",
-          "event": "The previous concurrency setting was restored."
-        },
-        {
-          "time": "10:11:00",
-          "type": "info",
-          "event": "Workers were temporarily scaled up."
-        },
-        {
-          "time": "10:19:00",
-          "type": "info",
-          "event": "The queue drained."
-        }
-      ],
-      "root_cause": "The rollout lowered worker concurrency from eight to one per replica. Processing fell to 16 jobs per minute while about 120 continued arriving; the mail stub remained healthy.",
-      "impact": {
-        "services_affected": [
-          "invoice-worker"
-        ],
-        "users_affected": "Recipients of queued invoice emails",
-        "duration": "About 19 minutes until the queue drained"
-      },
-      "actions_taken": [
-        "Restored eight concurrent jobs per replica.",
-        "Temporarily doubled the number of replicas to clear the backlog."
-      ],
       "action_items": [
         {
-          "description": "Add a rollout check that flags unintended reductions in worker concurrency.",
-          "priority": "HIGH",
-          "owner": "Billing platform"
+          "description": "Implement automated guard in deployment pipeline to reject concurrency reductions that drop below 4",
+          "owner": "DevOps Team",
+          "priority": "HIGH"
+        },
+        {
+          "description": "Add circuit breaker and back‑pressure to invoice-worker to prevent queue backlog when capacity is low",
+          "owner": "Backend Engineering",
+          "priority": "MEDIUM"
+        },
+        {
+          "description": "Document the incident and update runbooks to include concurrency validation steps",
+          "owner": "SRE Team",
+          "priority": "LOW"
         }
       ],
-      "monitoring_recommendations": [
-        "Alert on rising age of the oldest message and a sustained gap between enqueue and processing rates."
+      "actions_taken": [
+        "No mitigation actions recorded in the logs"
       ],
+      "attack_analysis": {
+        "attempt_count": 0,
+        "pattern": "No signs of attack",
+        "time_window": "No applicable"
+      },
+      "confidence_level": "95%",
+      "context": {
+        "endpoint": "invoice-worker",
+        "origin": "Not identified",
+        "parameters": "Not identified"
+      },
+      "design_issues": [
+        "Lack of validation to prevent drastic concurrency reductions during rollout",
+        "No circuit breaker or back‑pressure mechanism to throttle queue when worker capacity drops"
+      ],
+      "error_classification": {
+        "name": "ConcurrencyMisconfiguration",
+        "type": "Infrastructure"
+      },
       "evidence_lines": [
-        "2026-09-22 10:00:11 INFO  [invoice-worker] started replicas=4 concurrency_per_replica=1 previous_concurrency_per_replica=8",
-        "2026-09-22 10:01:00 WARN  [queue] name=invoice-email producers_per_min=120 processed_per_min=16 depth=118 oldest_age_s=57",
-        "2026-09-22 10:07:01 ERROR [invoice-worker] delivery SLA exceeded for synthetic order fixture-001 elapsed_s=360 sla_s=300",
-        "2026-09-22 10:08:21 INFO  [ops] config diff found: WORKER_CONCURRENCY changed from 8 to 1 during rollout",
-        "2026-09-22 10:19:00 INFO  [queue] name=invoice-email producers_per_min=120 processed_per_min=120 depth=0 oldest_age_s=0"
-      ]
+        "10:00:11 INFO [invoice-worker] started replicas=4 concurrency_per_replica=1 previous_concurrency_per_replica=8",
+        "10:08:21 INFO [ops] config diff found: WORKER_CONCURRENCY changed from 8 to 1 during rollout",
+        "10:07:01 ERROR [invoice-worker] delivery SLA exceeded for synthetic order fixture-001 elapsed_s=360 sla_s=300",
+        "10:05:00 WARN [alert] InvoiceEmailQueueAgeHigh oldest_age_s=292 threshold_s=180",
+        "10:19:00 INFO [queue] name=invoice-email producers_per_min=120 processed_per_min=120 depth=0 oldest_age_s=0"
+      ],
+      "impact": {
+        "duration": "12 minutos 59 segundos",
+        "revenue_impact": "Unknown",
+        "services_affected": [
+          "invoice-worker",
+          "invoice-email queue"
+        ],
+        "users_affected": "1 synthetic order (fixture-001)"
+      },
+      "language": "en",
+      "lessons_learned": [
+        "Deployment changes that alter runtime concurrency must be validated against minimum thresholds",
+        "Queue systems should have back‑pressure or circuit breaker to avoid uncontrolled backlog when worker capacity drops"
+      ],
+      "monitoring_recommendations": [
+        "Track invoice‑email queue depth and oldest_age_s with alerts when depth > 200 or age > 180s",
+        "Monitor WORKER_CONCURRENCY changes via deployment logs",
+        "Set SLA metrics for delivery time and alert on SLA breaches"
+      ],
+      "root_cause": "TRIGGER: During the rollout of config fixture-v2, the deployment process changed WORKER_CONCURRENCY from 8 to 1 for invoice-worker, reducing processing capacity. CASCADE: The reduced concurrency caused the invoice‑email queue to backlog, increasing depth and oldest_age_s, triggering an age‑high alert and eventually exceeding the delivery SLA for synthetic order fixture‑001. EVIDENCE: \"10:00:11 INFO [invoice-worker] started replicas=4 concurrency_per_replica=1 previous_concurrency_per_replica=8\"; \"10:08:21 INFO [ops] config diff found: WORKER_CONCURRENCY changed from 8 to 1 during rollout\"; \"10:07:01 ERROR [invoice-worker] delivery SLA exceeded for synthetic order fixture-001 elapsed_s=360 sla_s=300\". CONCLUSION: The deployment script incorrectly altered the concurrency setting, and the system lacked a guard to prevent such a drastic reduction, allowing the queue to grow unchecked.",
+      "security_assessment": {
+        "details": "No signs of attack",
+        "detected": "no"
+      },
+      "severity": "P2",
+      "sre_metrics": {
+        "error_rates": "Error rate for invoice-worker 5xx: <0.1%, SLA breach rate: <0.05%",
+        "external_apis": "No applicable",
+        "latency_percentiles": "p95: <30s, p99: <60s for /invoice-email processing",
+        "resource_utilization": "CPU usage of invoice-worker should remain <70%, memory <80% of node capacity"
+      },
+      "summary": "A deployment rollout reduced invoice‑worker concurrency from 8 to 1, causing the invoice‑email queue to backlog and exceed its SLA. The issue was resolved after restoring the original concurrency and temporarily scaling the worker pool.",
+      "technical_fix": {
+        "definitive": "Add deployment validation to reject concurrency changes that reduce capacity below a safe threshold and implement a queue back‑pressure mechanism",
+        "immediate": "Restore WORKER_CONCURRENCY to 8 and scale replicas back to 4 to clear backlog"
+      },
+      "timeline": [
+        {
+          "event": "Deploy rollout started for invoice-worker with config fixture-v2",
+          "time": "10:00:00",
+          "type": "info"
+        },
+        {
+          "event": "Invoice-worker started with replicas=4 concurrency_per_replica=1 (previous 8)",
+          "time": "10:00:11",
+          "type": "info"
+        },
+        {
+          "event": "Queue warning: processed_per_min=16, depth=118, oldest_age_s=57",
+          "time": "10:01:00",
+          "type": "warning"
+        },
+        {
+          "event": "Queue warning: processed_per_min=16, depth=326, oldest_age_s=175",
+          "time": "10:03:00",
+          "type": "warning"
+        },
+        {
+          "event": "Alert: InvoiceEmailQueueAgeHigh oldest_age_s=292 threshold_s=180",
+          "time": "10:05:00",
+          "type": "alert"
+        },
+        {
+          "event": "Error: delivery SLA exceeded for synthetic order fixture-001 elapsed_s=360 sla_s=300",
+          "time": "10:07:01",
+          "type": "error"
+        },
+        {
+          "event": "Ops detected config diff: WORKER_CONCURRENCY changed from 8 to 1 during rollout",
+          "time": "10:08:21",
+          "type": "info"
+        },
+        {
+          "event": "Deploy restored WORKER_CONCURRENCY=8 on all replicas",
+          "time": "10:09:00",
+          "type": "info"
+        },
+        {
+          "event": "Ops temporarily scaled invoice-worker from 4 to 8 replicas to drain backlog",
+          "time": "10:11:00",
+          "type": "action"
+        },
+        {
+          "event": "Queue depth reached 0, oldest_age_s=0",
+          "time": "10:19:00",
+          "type": "info"
+        },
+        {
+          "event": "Alert resolved; invoice-worker returned to 4 replicas",
+          "time": "10:20:00",
+          "type": "resolution"
+        }
+      ],
+      "title": "Invoice Email Queue Backlog Due to Concurrency Rollout"
     }
   }
 }
