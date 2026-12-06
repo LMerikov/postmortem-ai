@@ -1,6 +1,9 @@
 #!/bin/bash
 set -e
 
+# Your own domain, for the certbot command printed at the end.
+DOMAIN="${DOMAIN:-your-domain.example}"
+
 echo "=== Postmortem.ai Setup Script for CubePath VPS ==="
 
 # System dependencies
@@ -40,5 +43,5 @@ systemctl enable postmortem
 systemctl start postmortem
 
 echo "=== Setup complete! ==="
-echo ">>> Get SSL: certbot --nginx -d postmortem-ai.cubepath.app"
+echo ">>> Get SSL: certbot --nginx -d $DOMAIN"
 echo ">>> Check logs: journalctl -u postmortem -f"
