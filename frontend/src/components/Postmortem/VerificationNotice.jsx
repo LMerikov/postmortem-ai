@@ -14,9 +14,10 @@ export function VerificationNotice({ verification }) {
   const mentions = Array.isArray(verification.unverified_mentions) ? verification.unverified_mentions : []
   if (!count && !mentions.length) return null
 
-  const quotes = [...(removed.evidence_lines || []), ...(removed.root_cause_evidence || [])]
-  const events = removed.timeline || []
-  const actions = removed.actions_taken || []
+  const unique = (items) => [...new Set(items.map(String))]
+  const quotes = unique([...(removed.evidence_lines || []), ...(removed.root_cause_evidence || [])])
+  const events = unique((removed.timeline || []).map(e => `${e?.time ?? ''}\u2003${e?.event ?? ''}`.trim()))
+  const actions = unique(removed.actions_taken || [])
 
   return (
     <aside className="max-w-[64ch] space-y-3 border-l-2 border-fac-yellow pl-4" aria-labelledby="verification-h">
@@ -46,21 +47,19 @@ export function VerificationNotice({ verification }) {
             {quotes.length > 0 && (
               <div>
                 <dt className="caps text-text">{t('verification.quotes')}</dt>
-                {quotes.map((q, i) => <dd key={`q${i}`} className="break-words font-mono text-[13px]">{String(q)}</dd>)}
+                {quotes.map(q => <dd key={q} className="break-words font-mono text-[13px]">{q}</dd>)}
               </div>
             )}
             {events.length > 0 && (
               <div>
                 <dt className="caps text-text">{t('verification.events')}</dt>
-                {events.map((e, i) => (
-                  <dd key={`e${i}`} className="break-words"><span className="font-mono text-[13px]">{String(e?.time ?? '')}</span> {String(e?.event ?? '')}</dd>
-                ))}
+                {events.map(e => <dd key={e} className="break-words">{e}</dd>)}
               </div>
             )}
             {actions.length > 0 && (
               <div>
                 <dt className="caps text-text">{t('verification.actions')}</dt>
-                {actions.map((a, i) => <dd key={`a${i}`} className="break-words">{String(a)}</dd>)}
+                {actions.map(a => <dd key={a} className="break-words">{a}</dd>)}
               </div>
             )}
           </dl>

@@ -36,7 +36,8 @@ CONFIDENCE_CAP = 50
 CONFIDENCE_CAP_NO_EVIDENCE = 30
 
 _CLOCK = re.compile(r"(?<![\d:])(\d{1,2}):(\d{2})(?::\d{2})?(?![\d])")
-_VERSION_TOKEN = re.compile(r"(?<![\w.])v?\d+(?:\.\d+){1,3}(?!\w)(?!\.\d)")
+# Cuantificadores posesivos: sin retroceso aunque la entrada sea larga (Python 3.11+).
+_VERSION_TOKEN = re.compile(r"(?<![\w.])v?+\d++(?:\.\d++){1,3}+(?!\w)(?!\.\d)")
 # Fechas y horas: se comparan como un solo token para aceptar "2026-01-01T10:05:00Z"
 # frente a "2026-01-01 10:05:00" en el log.
 _TIMESTAMP = re.compile(
@@ -68,15 +69,22 @@ def _strip_wrapping(text: str) -> str:
         before = text
         text = _LEADING_CLOCK.sub("", text) if _LEADING_CLOCK.match(text) and len(text) > 12 else text
         text = text.strip().rstrip(".,;").strip()
-        if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'`":
-            text = text[1:-1].strip()
-        elif text.startswith("«") and text.endswith("»"):
-            text = text[1:-1].strip()
-        elif text.startswith("[") and text.endswith("]") and _balanced(text[1:-1]):
+        if _is_wrapped(text):
             text = text[1:-1].strip()
         if text == before:
             break
     return text
+
+
+def _is_wrapped(text: str) -> bool:
+    """Entre comillas, «» o corchetes que encierran todo el texto."""
+    if len(text) < 2:
+        return False
+    if text[0] == text[-1] and text[0] in "\"'`":
+        return True
+    if text[0] == "«" and text[-1] == "»":
+        return True
+    return text[0] == "[" and text[-1] == "]" and _balanced(text[1:-1])
 
 
 def _balanced(text: str) -> bool:
@@ -217,6 +225,42 @@ def _is_relative(time_value) -> bool:
     return "+" in str(time_value) or str(time_value).strip().startswith("-")
 
 
+def _check_evidence_lines(lines, source: Source):
+    """Devuelve (citas que están en el log, citas que no)."""
+    kept = [line for line in lines if quote_in_source(line, source)]
+    return kept, [line for line in lines if line not in kept]
+
+
+def _check_timeline(timeline, source: Source):
+    """Devuelve (entradas que se conservan, entradas con una hora que no está en el log)."""
+    kept, removed = [], []
+    for entry in timeline:
+        time_value = entry.get("time", "") if isinstance(entry, dict) else ""
+        clocks = set() if _is_relative(time_value) else _clocks(time_value)
+        if clocks and not clocks & source.clocks:
+            removed.append({"time": entry.get("time"), "event": entry.get("event")})
+        else:
+            kept.append(entry)
+    return kept, removed
+
+
+def _check_actions(actions, source: Source, text: dict):
+    """Devuelve (acciones que se conservan, acciones con versiones u horas que no están en el log)."""
+    kept = [action for action in actions if not _unsupported_mentions(action, source)]
+    removed = [action for action in actions if action not in kept]
+    return kept or ([text["no_actions"]] if removed else []), removed
+
+
+def _mentions(result: dict, source: Source) -> list:
+    """Versiones y horas del título, el resumen y la causa raíz que no están en el log."""
+    found = []
+    for field in ("title", "summary", "root_cause"):
+        for token in _unsupported_mentions(result.get(field, ""), source):
+            if token not in found:
+                found.append(token)
+    return found
+
+
 def verify_postmortem(postmortem: dict, source_text: str, language: str = "es") -> dict:
     """Copia del postmortem sin las afirmaciones que el log no respalda, con `_verification`."""
     if not isinstance(postmortem, dict):
@@ -226,45 +270,17 @@ def verify_postmortem(postmortem: dict, source_text: str, language: str = "es") 
     source = Source(source_text)
     removed = {"evidence_lines": [], "root_cause_evidence": [], "timeline": [], "actions_taken": []}
 
-    # Citas exactas
-    evidence = result.get("evidence_lines")
-    kept_evidence = []
-    if isinstance(evidence, list):
-        for line in evidence:
-            (kept_evidence if quote_in_source(line, source) else removed["evidence_lines"]).append(line)
+    kept_evidence, kept_rc = [], []
+    if isinstance(result.get("evidence_lines"), list):
+        kept_evidence, removed["evidence_lines"] = _check_evidence_lines(result["evidence_lines"], source)
         result["evidence_lines"] = kept_evidence
-
-    kept_rc = []
     if isinstance(result.get("root_cause"), str):
         result["root_cause"], removed["root_cause_evidence"], kept_rc = \
             _check_root_cause(result["root_cause"], source, text)
-
-    # Horas de la línea de tiempo
-    timeline = result.get("timeline")
-    if isinstance(timeline, list):
-        kept_timeline = []
-        for entry in timeline:
-            time_value = entry.get("time", "") if isinstance(entry, dict) else ""
-            clocks = set() if _is_relative(time_value) else _clocks(time_value)
-            if clocks and not clocks & source.clocks:
-                removed["timeline"].append({"time": entry.get("time"), "event": entry.get("event")})
-            else:
-                kept_timeline.append(entry)
-        result["timeline"] = kept_timeline
-
-    # Acciones con versiones u horas que no están en el log
-    actions = result.get("actions_taken")
-    if isinstance(actions, list):
-        kept_actions = [a for a in actions if not _unsupported_mentions(a, source)]
-        removed["actions_taken"] = [a for a in actions if a not in kept_actions]
-        result["actions_taken"] = kept_actions or ([text["no_actions"]] if removed["actions_taken"] else [])
-
-    # Solo se anotan: no se pueden quitar sin reescribir el texto
-    mentions = []
-    for field in ("title", "summary", "root_cause"):
-        for token in _unsupported_mentions(result.get(field, ""), source):
-            if token not in mentions:
-                mentions.append(token)
+    if isinstance(result.get("timeline"), list):
+        result["timeline"], removed["timeline"] = _check_timeline(result["timeline"], source)
+    if isinstance(result.get("actions_taken"), list):
+        result["actions_taken"], removed["actions_taken"] = _check_actions(result["actions_taken"], source, text)
 
     total_removed = sum(len(items) for items in removed.values())
     capped_from = None
@@ -276,7 +292,7 @@ def verify_postmortem(postmortem: dict, source_text: str, language: str = "es") 
         "version": VERSION,
         "removed": removed,
         "removed_count": total_removed,
-        "unverified_mentions": mentions,
+        "unverified_mentions": _mentions(result, source),
         "confidence_capped_from": capped_from,
     }
     return result
