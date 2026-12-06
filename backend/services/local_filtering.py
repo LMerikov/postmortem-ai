@@ -87,30 +87,26 @@ class LocalFilter:
         else:
             return ('P3', 0.5)
 
+    # Una línea con uno de estos niveles es señal de incidente aunque sea solo un WARN.
+    SIGNAL_WORDS = re.compile(r'\b(?:WARN|WARNING|ERROR|FATAL|CRITICAL|EXCEPTION|CRASH|PANIC)\b', re.IGNORECASE)
+    # Sin niveles, el texto es una descripción: se analiza si dice algo más que un saludo o una prueba.
+    MIN_DESCRIPTION_WORDS = 5
+
     @classmethod
     def should_send_to_llm(cls, cleaned_content: str, severity: str) -> bool:
         """
-        Determina si el contenido merece análisis LLM.
-        Retorna False para ruido puro que puede manejarse localmente.
+        Decide si el contenido (ya sin líneas INFO/DEBUG/TRACE) merece análisis del modelo.
+
+        Solo se queda en local lo que no tiene señal: vacío, ruido puro (todo era INFO/DEBUG/TRACE)
+        o un texto de menos de MIN_DESCRIPTION_WORDS palabras. Un solo WARN o ERROR, una
+        severidad local P0-P2 o una descripción en texto libre van al modelo (issue #44).
         """
         stripped = cleaned_content.strip()
-
-        # Contenido muy corto (< 80 chars) probablemente es ruido
-        if len(stripped) < 80:
+        if not stripped:
             return False
-
-        # Menos de 2 líneas con contenido real
-        meaningful_lines = [l for l in stripped.split('\n') if l.strip() and len(l.strip()) > 10]
-        if len(meaningful_lines) < 2:
-            return False
-
-        # P3 sin errores claros no necesita LLM
-        error_lines = [l for l in stripped.split('\n')
-                       if any(kw in l.upper() for kw in ['ERROR', 'FATAL', 'CRITICAL', 'EXCEPTION', 'CRASH'])]
-        if severity == 'P3' and len(error_lines) == 0:
-            return False
-
-        return True
+        if severity in ('P0', 'P1', 'P2') or cls.SIGNAL_WORDS.search(stripped):
+            return True
+        return len(re.findall(r'\w+', stripped)) >= cls.MIN_DESCRIPTION_WORDS
 
     @classmethod
     def create_default_postmortem(cls, content: str, severity: str, reason: str, language: str = "es") -> dict:

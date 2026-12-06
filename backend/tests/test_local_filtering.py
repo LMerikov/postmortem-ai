@@ -146,7 +146,7 @@ def test_short_input_gets_a_local_postmortem(language, title):
 
 
 def test_info_only_log_skips_the_model():
-    """Pure INFO/DEBUG noise must keep skipping the model (issue #44 keeps this)."""
+    """Pure INFO/DEBUG noise keeps skipping the model (issue #44)."""
     log = "\n".join(f"2026-01-01 12:00:0{i} INFO request ok" for i in range(9))
     _, should_call_llm, _, _ = process_with_local_filter(log, "es")
     assert should_call_llm is False
@@ -195,7 +195,7 @@ def test_model_receives_the_whole_log(tmp_path, monkeypatch, stream):
     assert seen == [logs]
 
 
-# --- Known bugs (fail today) ----------------------------------------------------------
+# --- Noise lines -----------------------------------------------------------------------
 
 @pytest.mark.parametrize("line,kept", [
     # The line's level comes first; a later INFO/DEBUG is part of the message.
@@ -213,16 +213,8 @@ def test_noise_is_decided_by_the_first_level(line, kept):
     assert (LocalFilter.filter_noise(line) == line) is kept
 
 
-@pytest.mark.xfail(strict=True, reason="substring match: ROOM contains OOM, SKILLED contains KILLED")
-@pytest.mark.parametrize("content", [
-    "WARN meeting room booking service slow",
-    "WARN user profile skilled field missing",
-])
-def test_words_containing_oom_or_killed_are_not_p0(content):
-    assert LocalFilter.estimate_severity_local(content)[0] != "P0"
+# --- Whether to call the model (issue #44) ---------------------------------------------
 
-
-@pytest.mark.xfail(strict=True, reason="issue #44: real incidents are treated as routine events")
 @pytest.mark.parametrize("content", [
     # Only INFO and a few WARN lines: a slow queue backlog
     "\n".join([
@@ -237,7 +229,42 @@ def test_words_containing_oom_or_killed_are_not_p0(content):
     # A short log with a single ERROR line
     "2026-01-01 10:00:00 INFO [api] start\n"
     "2026-01-01 10:00:05 ERROR [api] payment provider returned 503 for all requests",
+    # A single short WARN or ERROR line
+    "WARN slow response",
+    "ERROR 503",
+    # Short descriptions that still say something
+    "checkout API down since deploy",
+    "el checkout falla desde el despliegue",
+    # A timeout without any level (local severity P1)
+    "upstream timed out",
 ])
 def test_real_incidents_reach_the_model(content):
-    _, should_call_llm, _, _ = process_with_local_filter(content, "en")
+    postmortem, should_call_llm, _, _ = process_with_local_filter(content, "en")
     assert should_call_llm is True
+    assert postmortem is None
+
+
+@pytest.mark.parametrize("content", [
+    "",
+    "   \n  ",
+    "hello",
+    "test test",
+    "probando la app",
+    "2026-01-01 12:00:00 INFO health check ok\n2026-01-01 12:00:01 DEBUG ping\n[TRACE] tick",
+    "[INFO] Server started OK\n[DEBUG] Ready",
+])
+def test_noise_and_empty_input_stay_local(content):
+    postmortem, should_call_llm, _, _ = process_with_local_filter(content, "en")
+    assert should_call_llm is False
+    assert postmortem["_meta"]["generated_locally"] is True
+
+
+# --- Known bugs (fail today) ----------------------------------------------------------
+
+@pytest.mark.xfail(strict=True, reason="substring match: ROOM contains OOM, SKILLED contains KILLED")
+@pytest.mark.parametrize("content", [
+    "WARN meeting room booking service slow",
+    "WARN user profile skilled field missing",
+])
+def test_words_containing_oom_or_killed_are_not_p0(content):
+    assert LocalFilter.estimate_severity_local(content)[0] != "P0"
