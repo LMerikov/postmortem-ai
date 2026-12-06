@@ -82,12 +82,23 @@ Los postmortems guardados están en [backend/demo](backend/demo); `scripts/gener
 ## Cómo usa la IA
 
 - **Groq con GPT-OSS 120B** (`openai/gpt-oss-120b`) es el proveedor principal: rápido, con JSON fiable y razonamiento en esfuerzo bajo. Se cambia con `GROQ_MODEL`.
-- **Plan gratuito de Groq.** El límite es de 8.000 tokens por minuto (`GROQ_TPM_LIMIT`): el servidor recorta la entrada para caber, cae a `openai/gpt-oss-20b` (`GROQ_FALLBACK_MODEL`) si el principal se satura y, si aun así hay límite, responde 429 con el tiempo de espera y la interfaz reintenta sola.
+- **Plan gratuito de Groq.** El límite es de 8.000 tokens por minuto (`GROQ_TPM_LIMIT`): los logs largos se reducen para caber (ver abajo), el servidor cae a `openai/gpt-oss-20b` (`GROQ_FALLBACK_MODEL`) si el principal se satura y, si aun así hay límite, responde 429 con el tiempo de espera y la interfaz reintenta sola.
 - **Anthropic Claude** entra como respaldo si Groq falla o no está configurado.
-- Antes de llamar al modelo, un **filtro local** aparta líneas `INFO`/`DEBUG`, hashes, UUIDs y direcciones de memoria para decidir si hay señales de incidente. Si no las hay, responde sin gastar una llamada. El texto filtrado solo se usa para esa decisión y para la caché: el modelo recibe el log con los secretos enmascarados pero con el ruido incluido, recortado si es muy largo.
+- Antes de llamar al modelo, un **filtro local** aparta líneas `INFO`/`DEBUG`, hashes, UUIDs y direcciones de memoria para decidir si hay señales de incidente. Si no las hay, responde sin gastar una llamada. El texto filtrado solo se usa para esa decisión y para la caché: el modelo recibe el log con los secretos enmascarados pero con el ruido incluido, reducido si es demasiado largo (ver abajo).
 - Una **caché por similitud** reutiliza un análisis previo cuando los logs son casi iguales, solo dentro del mismo navegador.
 
 La respuesta del modelo debe ser JSON con un esquema fijo. Si no lo es, el análisis falla con un error visible; la interfaz nunca rellena huecos con contenido inventado.
+
+### Logs largos y el plan gratuito de Groq
+
+Con la clave gratuita de Groq, cada análisis solo tiene sitio para **unos 2.700 caracteres de log (entre 20 y 35 líneas de un log típico)**: el resto de los 8.000 tokens por minuto se va en las instrucciones y en la respuesta. Los logs más largos no se cortan a ciegas. Las líneas repetidas se agrupan y primero se conservan las que tienen `WARN`/`ERROR` o cambios (deploy, config, terraform…). En la página del resultado aparece **"El modelo no vio el log entero"**, junto con si llegaron todas las líneas con `WARN`/`ERROR`.
+
+Si sueles pegar logs más largos, usa un proveedor con más límite:
+
+- **Plan de pago de Groq:** pon en `GROQ_TPM_LIMIT` los tokens por minuto de tu plan, o `0` si no tiene límite por minuto.
+- **Anthropic Claude:** pon `ANTHROPIC_API_KEY` y deja `GROQ_API_KEY` vacía, para que Claude sea el proveedor principal.
+
+En los dos casos el modelo recibe hasta 12.000 caracteres de log. Los más largos se reducen de la misma forma.
 
 ## Arquitectura
 

@@ -84,12 +84,23 @@ The stored postmortems live in [backend/demo](backend/demo); `scripts/generate_d
 ## How it uses AI
 
 - **Groq with GPT-OSS 120B** (`openai/gpt-oss-120b`) is the primary provider. Change it with `GROQ_MODEL`.
-- **Groq free tier:** the limit is 8,000 tokens per minute (`GROQ_TPM_LIMIT`). The server trims the input to fit, falls back to `openai/gpt-oss-20b` (`GROQ_FALLBACK_MODEL`) when the primary is saturated and, if still limited, answers 429 with the wait time so the UI can retry.
+- **Groq free tier:** the limit is 8,000 tokens per minute (`GROQ_TPM_LIMIT`). Long logs are reduced to fit (see below); the server falls back to `openai/gpt-oss-20b` (`GROQ_FALLBACK_MODEL`) when the primary is saturated and, if still limited, answers 429 with the wait time so the UI can retry.
 - **Anthropic Claude** takes over if Groq fails or is not configured.
-- Before calling a model, a **local filter** sets aside `INFO`/`DEBUG` lines, hashes, UUIDs and memory addresses to decide whether there is an incident signal. If there is none, it answers without making a call. The filtered text is only used for that decision and the cache: the model receives the log with secrets masked but noise included, trimmed if very long.
+- Before calling a model, a **local filter** sets aside `INFO`/`DEBUG` lines, hashes, UUIDs and memory addresses to decide whether there is an incident signal. If there is none, it answers without making a call. The filtered text is only used for that decision and the cache: the model receives the log with secrets masked but noise included, reduced if it is too long (see below).
 - A **similarity cache** reuses an earlier analysis when logs are nearly identical, only within the same browser.
 
 The model must answer with JSON matching a fixed schema. If it does not, the analysis fails with a visible error; the UI never fills gaps with invented content.
+
+### Long logs and the Groq free tier
+
+With the free Groq key, each analysis has room for only **about 2,700 characters of log (about 20–35 lines of a typical log)**: the rest of the 8,000 tokens per minute goes to the instructions and the answer. Longer logs are not cut blindly. Repeated lines are collapsed, and lines with `WARN`/`ERROR` or changes (deploy, config, terraform…) are kept first. The result page then says **"The model did not see the whole log"** and whether every `WARN`/`ERROR` line reached it.
+
+If you usually paste longer logs, use a provider with a higher limit:
+
+- **Paid Groq plan:** set `GROQ_TPM_LIMIT` to your plan's tokens per minute, or `0` if it has no per-minute limit.
+- **Anthropic Claude:** set `ANTHROPIC_API_KEY` and leave `GROQ_API_KEY` empty, so Claude is the primary provider.
+
+In both cases the model receives up to 12,000 characters of log. Longer logs are reduced the same way.
 
 ## Architecture
 
