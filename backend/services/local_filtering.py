@@ -56,6 +56,16 @@ class LocalFilter:
             filtered.append(line)
         return '\n'.join(filtered)
 
+    # Fallos de sistema que cuentan como P0. Cada término va con sus propios límites para que
+    # no salte dentro de otra palabra (ROOM, ZOOM, BLOOM contienen OOM; SKILLED contiene KILLED).
+    # OOM puede ir pegado a KILL (OOMKilled, oom-killer, OOM_KILLER) y OutOfMemory sin espacios
+    # (java.lang.OutOfMemoryError).
+    SYSTEM_FAILURE = re.compile(
+        r'(?<![A-Z0-9])OUT[ _.-]?OF[ _.-]?MEMORY'
+        r'|(?<![A-Z0-9])OOM(?:[ _-]?KILL(?:ED|ER)?)?(?![A-Z0-9])'
+        r'|\bKILLED\b|\bSIGKILL\b|\bSEGFAULT\b|\bSIGSEGV\b'
+    )
+
     @classmethod
     def estimate_severity_local(cls, content: str) -> tuple:
         """
@@ -70,7 +80,7 @@ class LocalFilter:
         warn_count = len(re.findall(r'\[WARN\]|\bWARNING\b|\bWARN\b', content_upper))
 
         # Indicadores críticos de sistema
-        has_oom = bool(re.search(r'OUT.OF.MEMORY|OOM|KILLED|SEGFAULT|SIGSEGV', content_upper))
+        has_oom = bool(cls.SYSTEM_FAILURE.search(content_upper))
         has_timeout = bool(re.search(r'TIMEOUT|TIMED.OUT|CONNECTION.REFUSED', content_upper))
         has_data_loss = bool(re.search(r'DATA.LOSS|CORRUPTION|ROLLBACK|DEADLOCK', content_upper))
 
