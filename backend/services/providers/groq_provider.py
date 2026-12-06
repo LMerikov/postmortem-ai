@@ -40,6 +40,15 @@ class GroqProvider(LLMProvider):
         # rechaza la petición entera si entrada + max_tokens lo supera. 0 = sin límite.
         self.tpm_limit = tpm_limit
 
+    def user_char_budget(self, system: str) -> int | None:
+        """Caracteres del mensaje del usuario que caben sin que _fit_budget tenga que recortar.
+        None si el plan no tiene límite por minuto."""
+        if not self.tpm_limit:
+            return None
+        tokens = self.tpm_limit - _SAFETY_MARGIN - _estimate_tokens(system) - _MIN_COMPLETION
+        # _estimate_tokens suma 1 token: se descuenta para no pasarse por redondeo.
+        return max(int((tokens - 1) * _CHARS_PER_TOKEN), 0)
+
     def _fit_budget(self, system: str, user: str, max_tokens: int) -> tuple[str, int]:
         """Ajusta max_tokens y, si hace falta, recorta el mensaje del usuario para
         que entrada + salida quepan en el límite de tokens por minuto."""

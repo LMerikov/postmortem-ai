@@ -229,5 +229,16 @@
     "quotes": "Quotes",
     "events": "Timeline events",
     "actions": "Actions"
+  },
+  "reduction": {
+    "title": "The model did not see the whole log",
+    "body": "The log has {{original}} lines and does not fit the model's limit, so it received {{sent}} selected lines.",
+    "collapsed_one": "{{count}} repeated line was summarized.",
+    "collapsed_other": "{{count}} repeated lines were summarized.",
+    "omitted_one": "{{count}} line without errors or warnings was left out.",
+    "omitted_other": "{{count}} lines without errors or warnings were left out.",
+    "signalAll_one": "The only WARN or ERROR line reached the model.",
+    "signalAll_other": "All {{count}} WARN or ERROR lines reached the model.",
+    "signalPartial": "Only {{sent}} of {{total}} WARN or ERROR lines reached the model: check the log if the analysis is missing something."
   }
 }
