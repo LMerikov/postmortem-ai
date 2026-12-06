@@ -22,7 +22,7 @@ The model proposes; the team validates. The document separates the initial trigg
 
 1. Paste logs, drop a `.log`, `.txt` or `.json` file, or describe what happened.
 2. Press the generate button or `Ctrl/⌘ + Enter`.
-3. The server filters noise, looks for a similar earlier analysis from your browser and, if there is none, asks the model.
+3. The server masks common secrets, checks locally whether there is an incident signal, looks for a similar earlier analysis from your browser and, if there is none, asks the model.
 4. Review the result: severity and root cause first, then summary, timeline, evidence, impact and tasks.
 5. It is a model draft: check every point against the logs, tick the tasks and mark it as reviewed. Those marks stay in your browser.
 6. Export to PDF or Markdown, or copy the JSON into your ticketing tool.
@@ -76,7 +76,7 @@ To try it without your own logs, use the built-in example button or open one of 
 - **Groq with GPT-OSS 120B** (`openai/gpt-oss-120b`) is the primary provider. Change it with `GROQ_MODEL`.
 - **Groq free tier:** the limit is 8,000 tokens per minute (`GROQ_TPM_LIMIT`). The server trims the input to fit, falls back to `openai/gpt-oss-20b` (`GROQ_FALLBACK_MODEL`) when the primary is saturated and, if still limited, answers 429 with the wait time so the UI can retry.
 - **Anthropic Claude** takes over if Groq fails or is not configured.
-- Before calling a model, a **local filter** drops `INFO`/`DEBUG` lines, hashes, UUIDs and memory addresses. If no incident signal remains, it answers without making a call.
+- Before calling a model, a **local filter** sets aside `INFO`/`DEBUG` lines, hashes, UUIDs and memory addresses to decide whether there is an incident signal. If there is none, it answers without making a call. The filtered text is only used for that decision and the cache: the model receives the log with secrets masked but noise included, trimmed if very long.
 - A **similarity cache** reuses an earlier analysis when logs are nearly identical, only within the same browser.
 
 The model must answer with JSON matching a fixed schema. If it does not, the analysis fails with a visible error; the UI never fills gaps with invented content.

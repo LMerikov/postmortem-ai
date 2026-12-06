@@ -8,7 +8,8 @@ Postmortem.ai convierte logs, stacktraces o una descripción libre en un postmor
 Navegador ──POST /api/analyze──▶ Flask
   (X-Client-Id)                   │
                                   ├─ Fase 1 · Filtro local
-                                  │    Quita ruido (INFO/DEBUG), hashes, UUIDs y direcciones.
+                                  │    Aparta INFO/DEBUG, hashes, UUIDs y direcciones para el triage
+                                  │    y la caché (el modelo recibe el texto sin este filtro).
                                   │    Si no hay señal de incidente, responde sin llamar a la IA.
                                   │
                                   ├─ Fase 2 · Caché por similitud (aislada por navegador)
@@ -59,7 +60,7 @@ Esto no es autenticación. Quien copie el `localStorage` de un navegador obtiene
 
 | Entrada | Tratamiento |
 |---------|-------------|
-| Texto pegado por la persona | Se trata como datos. Se filtra antes de llegar al modelo y nunca se ejecuta. |
+| Texto pegado por la persona | Se trata como datos. Se enmascaran los secretos habituales antes de llegar al modelo y nunca se ejecuta. |
 | Respuesta del modelo | Se parsea como JSON. Si no es válida, el análisis falla con un error en lugar de mostrar contenido inventado. |
 | `X-Client-Id` | Se valida con `^[A-Za-z0-9-]{16,128}$`. Un valor inválido se trata como anónimo. |
 | Navegador | CSP estricta (`script-src 'self'`, `font-src 'self'`), `X-Frame-Options: DENY`, sin cookies. Las fuentes se sirven desde el propio dominio. |

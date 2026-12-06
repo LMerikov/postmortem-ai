@@ -22,7 +22,7 @@ El modelo propone; el equipo valida. El documento separa el disparador inicial d
 
 1. Pega logs, arrastra un archivo `.log`, `.txt` o `.json`, o describe lo que pasó.
 2. Pulsa **Generar postmortem** o `Ctrl/⌘ + Enter`.
-3. El servidor filtra ruido, busca un análisis similar previo de tu navegador y, si no lo hay, consulta al modelo.
+3. El servidor enmascara los secretos habituales, revisa localmente si hay señales de incidente, busca un análisis similar previo de tu navegador y, si no lo hay, consulta al modelo.
 4. Revisa el resultado: la cabecera muestra la severidad y la causa raíz; debajo van resumen, timeline, causa raíz (con la conclusión primero y la evidencia línea a línea), impacto y tareas. Lecciones, monitoreo y acciones tomadas vienen plegadas. En móvil, un selector salta entre secciones.
 5. Es un borrador del modelo: verifica cada punto contra los logs, marca las tareas y pulsa **Marcar como revisado**. Esas marcas se guardan solo en tu navegador.
 6. Exporta a PDF o Markdown, o copia el JSON a tu herramienta de tickets.
@@ -74,7 +74,7 @@ Usa **Cargar ejemplo** para probar con un incidente de pagos ficticio, o **Abrir
 - **Groq con GPT-OSS 120B** (`openai/gpt-oss-120b`) es el proveedor principal: rápido, con JSON fiable y razonamiento en esfuerzo bajo. Se cambia con `GROQ_MODEL`.
 - **Plan gratuito de Groq.** El límite es de 8.000 tokens por minuto (`GROQ_TPM_LIMIT`): el servidor recorta la entrada para caber, cae a `openai/gpt-oss-20b` (`GROQ_FALLBACK_MODEL`) si el principal se satura y, si aun así hay límite, responde 429 con el tiempo de espera y la interfaz reintenta sola.
 - **Anthropic Claude** entra como respaldo si Groq falla o no está configurado.
-- Antes de llamar al modelo, un **filtro local** quita líneas `INFO`/`DEBUG`, hashes, UUIDs y direcciones de memoria. Si no queda señal de incidente, responde sin gastar una llamada.
+- Antes de llamar al modelo, un **filtro local** aparta líneas `INFO`/`DEBUG`, hashes, UUIDs y direcciones de memoria para decidir si hay señales de incidente. Si no las hay, responde sin gastar una llamada. El texto filtrado solo se usa para esa decisión y para la caché: el modelo recibe el log con los secretos enmascarados pero con el ruido incluido, recortado si es muy largo.
 - Una **caché por similitud** reutiliza un análisis previo cuando los logs son casi iguales, solo dentro del mismo navegador.
 
 La respuesta del modelo debe ser JSON con un esquema fijo. Si no lo es, el análisis falla con un error visible; la interfaz nunca rellena huecos con contenido inventado.
