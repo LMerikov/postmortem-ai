@@ -51,7 +51,8 @@ Esto no es autenticación. Quien copie el `localStorage` de un navegador obtiene
 
 ## Datos que salen del servidor
 
-- El contenido filtrado de la fase 1 se envía a Groq o a Anthropic para generar el postmortem. Ninguno de los dos usa los datos de su API para entrenar por defecto, pero el texto sí sale de nuestra infraestructura. Por eso la interfaz pide quitar contraseñas y tokens antes de pegar.
+- Antes de la fase 1, `backend/services/redaction.py` sustituye los secretos habituales por `[REDACTED]`. Es de mejor esfuerzo y no cubre datos personales.
+- El contenido enmascarado (recortado si es muy largo, sin el filtro de ruido de la fase 1) se envía a Groq o a Anthropic para generar el postmortem. Ninguno de los dos usa los datos de su API para entrenar por defecto, pero el texto sí sale de nuestra infraestructura. Por eso la interfaz pide quitar contraseñas y tokens antes de pegar.
 - La base de datos guarda el postmortem generado y, en la caché, hasta 2.000 caracteres del contenido normalizado (sin timestamps, IPs, UUIDs ni números largos).
 
 ## Límites de confianza

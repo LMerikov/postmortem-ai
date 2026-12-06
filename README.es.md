@@ -97,7 +97,8 @@ Flujo, límites de confianza y decisiones en [docs/ARQUITECTURA.md](docs/ARQUITE
 - **Historial privado por navegador.** Cada navegador tiene un identificador anónimo; el servidor guarda solo su hash. Nadie ve ni borra los postmortems de otra persona, y la caché no mezcla resultados entre navegadores.
 - **Enlaces compartibles.** Quien tenga el enlace de un postmortem puede abrirlo, como en un documento compartido.
 - **La revisión es local.** Las tareas marcadas y el estado "revisado" viven en el `localStorage` de cada navegador (solo identificadores y marcas, nunca el contenido). No se comparten con quien abra el enlace ni aparecen en las exportaciones.
-- **Tus logs salen hacia Groq o Anthropic** para generar el análisis. Quita contraseñas, tokens y datos personales antes de pegar.
+- **El servidor enmascara los secretos habituales** (contraseñas, claves de API, tokens, cabeceras de autorización, cookies, claves privadas y credenciales en URLs) antes de llamar al modelo, de la caché y de la base. Es de mejor esfuerzo y no cubre datos personales.
+- **Tus logs salen hacia Groq o Anthropic** para generar el análisis. Quita igualmente secretos y datos personales antes de pegar.
 - Las claves de API viven solo en `backend/.env`, que Git ignora.
 - CSP estricta, sin cookies, límite de peticiones por IP y fuentes servidas desde el propio dominio.
 

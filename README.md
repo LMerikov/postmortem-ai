@@ -99,7 +99,8 @@ Flow, trust boundaries and decisions are in [docs/ARQUITECTURA.md](docs/ARQUITEC
 - **Per-browser private history.** Each browser has an anonymous ID; the server stores only its hash.
 - **Shareable links.** Anyone with a postmortem link can open it.
 - **Review state is local.** Ticked tasks and the "reviewed" mark live in `localStorage` and are not shared or exported.
-- **Your logs are sent to Groq or Anthropic** to generate the analysis. Remove passwords, tokens and personal data before pasting.
+- **Common secrets are masked on the server** (passwords, API keys, tokens, authorization headers, cookies, private keys and credentials in URLs) before the model call, the cache and the database. It is best effort and does not cover personal data.
+- **Your logs are sent to Groq or Anthropic** to generate the analysis. Remove secrets and personal data before pasting anyway.
 - API keys live only in `backend/.env`, which Git ignores.
 - Strict CSP, no cookies, per-IP rate limiting and self-hosted fonts.
 
