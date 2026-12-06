@@ -1,16 +1,36 @@
-node_modules
-npm-debug.log
-dist
-build
+# Patterns without **/ only match at the repository root, so secrets and local data
+# in backend/ need the **/ prefix to stay out of the image.
+
+# Secrets and local configuration
+**/.env
+**/.env.*
+!**/.env.example
+
+# Local data (SQLite with analyzed logs)
+**/*.db
+**/*.db-journal
+**/*.sqlite
+
+# Dependencies and build output (rebuilt inside the image)
+**/node_modules
+**/venv
+**/.venv
+**/dist
+**/build
+
+# Caches and editor files
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.DS_Store
+**/npm-debug.log
+**/*.log
+
+# Repository metadata and files the image does not use
 .git
-.gitignore
-.env
-.env.local
-venv
-__pycache__
-*.pyc
-.pytest_cache
-.DS_Store
-*.log
-frontend/node_modules
-backend/venv
+.github
+.claude
+.impeccable
+docs
+examples
+scripts
