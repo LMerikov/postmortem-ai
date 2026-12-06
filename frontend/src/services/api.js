@@ -73,11 +73,11 @@ function processStreamBuffer(buffer, onChunk, onComplete, onError) {
 }
 
 
-export async function analyzeLogsStream(content, onChunk, onComplete, onError) {
+export async function analyzeLogsStream(content, onChunk, onComplete, onError, language) {
   const res = await apiFetch(`${BASE}/analyze`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ content, stream: true }),
+    body: JSON.stringify({ content, stream: true, language }),
   })
   if (!res.ok) {
     const err = await res.json()
@@ -95,11 +95,12 @@ export async function analyzeLogsStream(content, onChunk, onComplete, onError) {
   }
 }
 
-export async function analyzeLogs(content, { signal } = {}) {
+// language: idioma en que el modelo redacta el postmortem ('es' o 'en').
+export async function analyzeLogs(content, { signal, language } = {}) {
   const res = await apiFetch(`${BASE}/analyze`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ content }),
+    body: JSON.stringify({ content, language }),
     signal,
   })
   if (!res.ok) {

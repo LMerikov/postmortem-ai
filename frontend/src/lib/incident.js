@@ -103,8 +103,14 @@ export function logsPlot(text = '', bins = 120) {
   return { values, marks: [], lines: lines.length, errors, warnings }
 }
 
-const RC_LABELS = /(TRIGGER INICIAL|CASCADA|EVIDENCIA|CONCLUSI[ÓO]N)\s*:/gi
-const RC_KEYS = { 'TRIGGER INICIAL': 'trigger', CASCADA: 'cascade', EVIDENCIA: 'evidence', 'CONCLUSIÓN': 'conclusion', CONCLUSION: 'conclusion' }
+// Spanish labels, or English ones when the postmortem was written in English.
+const RC_LABELS = /\b(TRIGGER INICIAL|TRIGGER|CASCADA|CASCADE|EVIDENCIA|EVIDENCE|CONCLUSI[ÓO]N)\s*:/gi
+const RC_KEYS = {
+  'TRIGGER INICIAL': 'trigger', TRIGGER: 'trigger',
+  CASCADA: 'cascade', CASCADE: 'cascade',
+  EVIDENCIA: 'evidence', EVIDENCE: 'evidence',
+  'CONCLUSIÓN': 'conclusion', CONCLUSION: 'conclusion',
+}
 
 /**
  * Split the model's root_cause into labelled parts. Returns null when the text

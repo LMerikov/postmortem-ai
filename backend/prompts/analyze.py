@@ -3,9 +3,7 @@ incident analysis and postmortem documentation. You analyze server logs,
 stacktraces, and incident descriptions to generate professional postmortem
 documents following industry best practices (Google SRE book format).
 
-IMPORTANT: All text content in the JSON (title, summary, root_cause, event descriptions,
-actions, lessons, recommendations, impact fields, etc.) MUST be written in Spanish.
-Only keep technical terms, log keywords, service names, and severity codes in English.
+__LANGUAGE_RULE__
 
 BEFORE generating the JSON, reason internally (do NOT include in output):
   1. What was the first relevant failure in the causal chain? (root trigger)
@@ -177,6 +175,36 @@ CRITICAL RULES:
    - Include relevant numbers: latency (ms), error codes (503, 500), attempt counts
 15. Severity guide: P0=complete outage, P1=major impact, P2=moderate, P3=minor, P4=cosmetic/informational.
 16. Respond ONLY with the JSON object, no markdown fences (like ```json), no extra text."""
+
+LANGUAGES = ("es", "en")
+
+_LANGUAGE_RULES = {
+    "es": """IMPORTANT: All text content in the JSON (title, summary, root_cause, event descriptions,
+actions, lessons, recommendations, impact fields, etc.) MUST be written in Spanish.
+Only keep technical terms, log keywords, service names, and severity codes in English.""",
+    "en": """IMPORTANT: All text content in the JSON (title, summary, root_cause, event descriptions,
+actions, lessons, recommendations, impact fields, etc.) MUST be written in English.
+The examples and fixed phrases below are in Spanish; always use their English equivalents:
+  - root_cause labels: TRIGGER, CASCADE, EVIDENCE, CONCLUSION (not TRIGGER INICIAL, CASCADA, EVIDENCIA, CONCLUSIÓN)
+  - 'No identificado' → 'Not identified'; 'No aplica' → 'Not applicable'
+  - 'Sin indicios de ataque' → 'No signs of attack'
+  - 'Ninguna acción de mitigación registrada en los logs' → 'No mitigation actions recorded in the logs'
+  - durations as 'X minutes Y seconds' or 'X seconds'""",
+}
+
+# Recordatorio al final: los ejemplos en español del prompt arrastran al modelo.
+_LANGUAGE_REMINDER = {
+    "es": "",
+    "en": "\n17. LANGUAGE: Write every text value in English, even though the examples above are in Spanish.",
+}
+
+
+def build_system_prompt(language: str = "es") -> str:
+    """Prompt del sistema con la regla de idioma del postmortem ("es" o "en")."""
+    language = language if language in LANGUAGES else "es"
+    prompt = ANALYZE_SYSTEM_PROMPT.replace("__LANGUAGE_RULE__", _LANGUAGE_RULES[language])
+    return prompt + _LANGUAGE_REMINDER[language]
+
 
 ANALYZE_USER_PROMPT = """Analyze the following logs/incident description and generate a complete postmortem document:
 
