@@ -79,13 +79,15 @@ def test_repeated_lines_become_one_line_and_a_marker():
     out, collapsed = collapse_repeats(lines)
     assert out[0] == lines[0]
     assert out[1] == "[... line above repeated 29 more times, last at 2026-09-22 10:27:09 ...]"
-    assert len(out) == 2 and collapsed == 29
+    assert len(out) == 2
+    assert collapsed == 29
 
 
 def test_warnings_with_different_values_are_never_merged():
     lines = [f"2026-09-22 10:0{i}:00 WARN [queue] depth={100 * (i + 1)}" for i in range(5)]
     out, collapsed = collapse_repeats(lines)
-    assert out == lines and collapsed == 0
+    assert out == lines
+    assert collapsed == 0
 
 
 def test_kept_lines_stay_in_their_original_order():
