@@ -114,3 +114,11 @@ def test_pdf_fonts_fall_back_when_files_are_missing(tmp_path, monkeypatch):
     fonts = pdf_generator._register_fonts(tmp_path)
     assert fonts["body"] == "Helvetica"
     assert fonts["mono"] == "Courier"
+
+
+
+def test_pdf_footer_is_brand_and_link_only():
+    from services.export_labels import LABELS
+    from services.pdf_generator import footer_text
+    assert footer_text(LABELS["es"]) == "Generado con <b>Postmortem.ai</b> (https://github.com/LMerikov/postmortem-ai)."
+    assert footer_text(LABELS["en"]) == "Generated with <b>Postmortem.ai</b> (https://github.com/LMerikov/postmortem-ai)."
