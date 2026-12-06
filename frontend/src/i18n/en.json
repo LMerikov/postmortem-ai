@@ -217,5 +217,17 @@
     "notice": "This demo only analyzes the example incidents, without calling a model: pick one and press Generate postmortem. To analyze your own logs,",
     "install": "install it with your API key.",
     "only": "This demo only analyzes the example incidents. For your own logs, install Postmortem.ai with your API key."
+  },
+  "verification": {
+    "removedTitle_one": "{{count}} claim not found in the logs was removed",
+    "removedTitle_other": "{{count}} claims not found in the logs were removed",
+    "removedBody": "The model quoted lines, times or actions that are not in what you pasted, so they were removed from the draft.",
+    "confidenceCapped": "Confidence was capped (the model said {{from}}).",
+    "mentionsTitle": "Details not backed by the logs",
+    "mentionsBody": "The text mentions versions or times that do not appear in the logs; check them before sharing:",
+    "showRemoved": "Show what was removed",
+    "quotes": "Quotes",
+    "events": "Timeline events",
+    "actions": "Actions"
   }
 }

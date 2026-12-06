@@ -13,6 +13,7 @@ from services.cache_service import normalize_for_cache, find_in_cache, save_to_c
 from models.postmortem import save_postmortem
 from services.owner import owner_hash_from_request
 from services.redaction import redact_secrets
+from services.verification import verify_postmortem
 from prompts.analyze import LANGUAGES
 from services.export_labels import localize_fixed_phrases
 from services.demo import find_postmortem
@@ -77,7 +78,8 @@ def _phase3_stream(content, normalized, owner, language):
         for chunk in analyze_logs_stream(content, language=language):
             parsed = json.loads(chunk)
             if parsed.get("status") == "complete":
-                postmortem_data = localize_fixed_phrases({**parsed["postmortem"], "language": language})
+                checked = verify_postmortem(parsed["postmortem"], content, language)
+                postmortem_data = localize_fixed_phrases({**checked, "language": language})
                 parsed["postmortem"] = postmortem_data
                 postmortem_id = save_postmortem(postmortem_data, source="analyze", owner_hash=owner)
                 parsed["id"] = postmortem_id
@@ -97,7 +99,8 @@ def _phase3_stream(content, normalized, owner, language):
 def _phase3_non_stream(content, normalized, phase1_error, owner, language):
     """PHASE 3 sin streaming. Retorna jsonify response."""
     try:
-        postmortem = localize_fixed_phrases({**analyze_logs(content, language=language), "language": language})
+        checked = verify_postmortem(analyze_logs(content, language=language), content, language)
+        postmortem = localize_fixed_phrases({**checked, "language": language})
         postmortem_id = save_postmortem(postmortem, source="analyze", owner_hash=owner)
 
         try:
