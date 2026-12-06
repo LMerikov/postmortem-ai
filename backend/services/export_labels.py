@@ -209,6 +209,33 @@ _EN_VALUES = {
 }
 
 
+# Unidades de la duración (impact.duration). El prompt muestra el formato en español y el
+# modelo a veces lo copia en un postmortem en inglés ("8 minutos 0 segundos").
+_ES_DURATION_UNIT = re.compile(r"\b(\d+(?:[.,]\d+)?)\s*(d[ií]as?|horas?|minutos?|segundos?)\b", re.IGNORECASE)
+_EN_UNIT = {"dia": "day", "día": "day", "hora": "hour", "minuto": "minute", "segundo": "second"}
+_EN_DURATION_WORDS = [
+    (re.compile(r"\b(days?|hours?|minutes?|seconds?)\s+y\s+(?=\d)"), r"\1 and "),
+    (re.compile(r"\baproximadamente\b", re.IGNORECASE), "about"),
+    (re.compile(r"\bmenos de\b", re.IGNORECASE), "less than"),
+]
+
+
+def _english_unit(match) -> str:
+    number, unit = match.group(1), match.group(2).lower()
+    singular = _EN_UNIT[unit.rstrip("s")]
+    return f"{number} {singular if number in ('1', '1.0', '1,0') else singular + 's'}"
+
+
+def _translate_duration(duration):
+    """"8 minutos 0 segundos" → "8 minutes 0 seconds"; lo que no es una unidad no cambia."""
+    if not isinstance(duration, str):
+        return duration
+    text = _ES_DURATION_UNIT.sub(_english_unit, duration)
+    for pattern, replacement in _EN_DURATION_WORDS:
+        text = pattern.sub(replacement, text)
+    return text
+
+
 def _translate_fixed_values(value):
     """Traduce los valores que son exactamente una frase fija; evidence_lines no se toca."""
     if isinstance(value, str):
@@ -237,4 +264,6 @@ def localize_fixed_phrases(postmortem: dict) -> dict:
     fixed = _translate_fixed_values(postmortem)
     if isinstance(fixed.get("root_cause"), str):
         fixed["root_cause"] = _translate_root_cause_labels(fixed["root_cause"])
+    if isinstance(fixed.get("impact"), dict) and "duration" in fixed["impact"]:
+        fixed["impact"] = {**fixed["impact"], "duration": _translate_duration(fixed["impact"]["duration"])}
     return fixed
