@@ -22,9 +22,11 @@ class Config:
     DEBUG = os.getenv("FLASK_ENV", "production") == "development"
     # Demo pública: solo analiza los incidentes de ejemplo, sin llamar al modelo.
     DEMO_MODE = os.getenv("DEMO_MODE", "").strip().lower() in ("1", "true", "yes")
+    # Orígenes de otros dominios que pueden llamar a la API. La app servida por el
+    # propio backend (Docker, Render, Nginx) es del mismo origen y no lo necesita.
     CORS_ORIGINS = [
         origin.strip()
-        for origin in os.getenv("CORS_ORIGINS", "https://postmortem-ai.xyz").split(",")
+        for origin in os.getenv("CORS_ORIGINS", "http://localhost:5173").split(",")
         if origin.strip()
     ]
     SECURITY_HEADERS = {
