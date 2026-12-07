@@ -158,25 +158,37 @@ function triggerDownload(url, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 100)
 }
 
-export async function exportMarkdown(postmortem) {
-  const res = await apiFetch(`${BASE}/export/markdown`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ postmortem }),
-  })
-  if (!res.ok) throw new Error('Error al exportar')
-  const blob = await res.blob()
-  triggerDownload(URL.createObjectURL(blob), `${postmortem.title?.replaceAll(/\s+/g, '_') || 'postmortem'}.md`)
+/**
+ * Lo que el backend necesita para escribir la hora de creación en la zona del usuario
+ * (backend/services/export_time.py): el id para leer la hora guardada, el nombre de la zona y
+ * el desfase en minutos que calcula el navegador para ese instante, con sus datos de zonas al día.
+ */
+export function exportTimeFields({ postmortemId, createdAt } = {}) {
+  const at = createdAt ? new Date(createdAt) : new Date()
+  const offset = -at.getTimezoneOffset()
+  return {
+    postmortem_id: postmortemId || undefined,
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    utc_offset: Number.isFinite(offset) ? offset : undefined,
+  }
 }
 
-export async function exportPDF(postmortem) {
-  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
-  const res = await apiFetch(`${BASE}/export/pdf`, {
+async function exportFile(format, postmortem, saved) {
+  const res = await apiFetch(`${BASE}/export/${format === 'md' ? 'markdown' : 'pdf'}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ postmortem, timezone }),
+    body: JSON.stringify({ postmortem, ...exportTimeFields(saved) }),
   })
   if (!res.ok) throw new Error('Error al exportar')
   const blob = await res.blob()
-  triggerDownload(URL.createObjectURL(blob), `${postmortem.title?.replaceAll(/\s+/g, '_') || 'postmortem'}.pdf`)
+  triggerDownload(URL.createObjectURL(blob), `${postmortem.title?.replaceAll(/\s+/g, '_') || 'postmortem'}.${format}`)
+}
+
+/** `saved` = { postmortemId, createdAt } del postmortem guardado, si lo hay. */
+export function exportMarkdown(postmortem, saved) {
+  return exportFile('md', postmortem, saved)
+}
+
+export function exportPDF(postmortem, saved) {
+  return exportFile('pdf', postmortem, saved)
 }

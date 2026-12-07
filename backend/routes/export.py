@@ -8,10 +8,10 @@ export_bp = Blueprint("export", __name__)
 logger = logging.getLogger(__name__)
 
 
-def _get_created_at(postmortem: dict) -> str | None:
+def _get_created_at(postmortem: dict, postmortem_id: str | None = None) -> str | None:
     """Obtiene la hora real de creación desde la BD usando el ID del postmortem."""
-    postmortem_id = postmortem.get("id")
-    if not postmortem_id:
+    postmortem_id = postmortem_id or postmortem.get("id")
+    if not postmortem_id or not isinstance(postmortem_id, str):
         return None
     try:
         db_record = get_postmortem_by_id(postmortem_id)
@@ -22,6 +22,15 @@ def _get_created_at(postmortem: dict) -> str | None:
     return None
 
 
+def _time_options(data: dict, postmortem: dict) -> dict:
+    """Hora de creación y zona del usuario, iguales para el PDF y el Markdown (ver export_time)."""
+    return {
+        "created_at": _get_created_at(postmortem, data.get("postmortem_id")),
+        "timezone_name": data.get("timezone", "UTC"),
+        "utc_offset": data.get("utc_offset"),
+    }
+
+
 @export_bp.route("/api/export/markdown", methods=["POST"])
 def export_markdown():
     data = request.get_json(force=True)
@@ -29,7 +38,7 @@ def export_markdown():
     if not postmortem:
         return jsonify({"error": "postmortem data required"}), 400
     try:
-        md = generate_markdown(postmortem)
+        md = generate_markdown(postmortem, **_time_options(data, postmortem))
         filename = postmortem.get("title", "postmortem").replace(" ", "_").lower()[:50]
         return Response(
             md,
@@ -48,9 +57,7 @@ def export_pdf():
     if not postmortem:
         return jsonify({"error": "postmortem data required"}), 400
     try:
-        created_at = _get_created_at(postmortem)
-        timezone_name = data.get("timezone", "UTC")
-        pdf_bytes = generate_pdf(postmortem, created_at=created_at, timezone_name=timezone_name)
+        pdf_bytes = generate_pdf(postmortem, **_time_options(data, postmortem))
         filename = postmortem.get("title", "postmortem").replace(" ", "_").lower()[:50]
         return Response(
             pdf_bytes,

@@ -3,8 +3,6 @@ import logging
 import re
 from io import BytesIO
 from pathlib import Path
-from datetime import datetime, timezone
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from reportlab.lib.pagesizes import A4
 from reportlab.lib import colors
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
@@ -20,6 +18,8 @@ from services.export_labels import (
     LABELS, REPO_URL, ROOT_CAUSE_KEYWORDS, event_type_name, is_missing, is_no_action,
     labels_for, localize_fixed_phrases, owner_name, priority_name, value_or_no_data,
 )
+
+from services.export_time import format_created_at
 
 
 logger = logging.getLogger(__name__)
@@ -370,33 +370,9 @@ def _add_sre_metrics_section(story, sre_metrics, heading_style, cell_style, cell
         story.append(Spacer(1, 8))
 
 
-def _format_created_at(created_at: str | None, timezone_name: str = "UTC") -> str:
-    """Formatea el timestamp de BD a la hora local del usuario."""
-    dt_utc = None
-    if created_at:
-        try:
-            dt_utc = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
-            if dt_utc.tzinfo is None:
-                dt_utc = dt_utc.replace(tzinfo=timezone.utc)
-            else:
-                dt_utc = dt_utc.astimezone(timezone.utc)
-        except (ValueError, AttributeError):
-            pass
-
-    if dt_utc is None:
-        dt_utc = datetime.now(timezone.utc)
-
-    try:
-        user_tz = ZoneInfo(timezone_name)
-        dt_local = dt_utc.astimezone(user_tz)
-        offset_str = dt_local.strftime("%z")
-        offset_fmt = f"UTC{offset_str[:3]}:{offset_str[3:]}"
-        return dt_local.strftime("%Y-%m-%d %H:%M") + f" ({offset_fmt})"
-    except (ZoneInfoNotFoundError, TypeError, ValueError):
-        return dt_utc.strftime("%Y-%m-%d %H:%M") + " UTC"
-
-
-def generate_pdf(postmortem: dict, created_at: str | None = None, timezone_name: str = "UTC") -> bytes:
+def generate_pdf(
+    postmortem: dict, created_at: str | None = None, timezone_name: str = "UTC", utc_offset=None,
+) -> bytes:
     buffer = BytesIO()
     doc = SimpleDocTemplate(
         buffer,
@@ -458,7 +434,7 @@ def generate_pdf(postmortem: dict, created_at: str | None = None, timezone_name:
 
     story.append(Paragraph(html.escape(postmortem.get("title") or t["untitled"]), title_style))
     story.append(Paragraph(
-        f"{t['generated']} {_format_created_at(created_at, timezone_name)}",
+        f"{t['generated']} {format_created_at(created_at, timezone_name, utc_offset)}",
         small_style))
     story.append(HRFlowable(width="100%", thickness=1.5, color=rule_color, spaceAfter=10))
 
