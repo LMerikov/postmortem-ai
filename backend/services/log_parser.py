@@ -1,5 +1,10 @@
 import re
 
+from services.log_reduction import reduce_log
+
+# Tope cuando el proveedor no impone uno menor (Anthropic, Groq sin límite por minuto).
+DEFAULT_MAX_CHARS = 12000
+
 
 def detect_format(content: str) -> str:
     """Detect log format: syslog, json, stacktrace, or text."""
@@ -13,32 +18,13 @@ def detect_format(content: str) -> str:
     return "text"
 
 
-def truncate_logs(content: str, max_chars: int = 12000) -> str:
-    """Keep start + end + error lines if content is too large."""
-    if len(content) <= max_chars:
-        return content
+def preprocess(content: str, max_chars: int = DEFAULT_MAX_CHARS) -> dict:
+    """Pre-process log content and return enriched metadata.
 
-    lines = content.splitlines()
-    error_lines = [
-        line for line in lines
-        if re.search(r'\b(error|fatal|critical|exception|traceback|panic)\b', line, re.IGNORECASE)
-    ]
-
-    start = "\n".join(lines[:50])
-    end = "\n".join(lines[-50:])
-    errors = "\n".join(error_lines[:100])
-
-    return (
-        f"{start}\n\n[... logs truncated for context ...]\n\n"
-        f"=== ERROR LINES ===\n{errors}\n\n"
-        f"=== END OF LOG ===\n{end}"
-    )
-
-
-def preprocess(content: str) -> dict:
-    """Pre-process log content and return enriched metadata."""
+    `content` queda reducido a `max_chars` (ver services/log_reduction.py) y `reduction`
+    resume lo que se quitó, o es None si el log cabía entero."""
     fmt = detect_format(content)
-    truncated = truncate_logs(content)
+    truncated, reduction = reduce_log(content, max_chars)
 
     timestamps = re.findall(r'\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}', truncated)
     error_count = len(re.findall(r'\b(ERROR|FATAL|CRITICAL)\b', truncated, re.IGNORECASE))
@@ -53,4 +39,5 @@ def preprocess(content: str) -> dict:
         "warn_count": warn_count,
         "services": services[:10],
         "original_length": len(content),
+        "reduction": reduction,
     }

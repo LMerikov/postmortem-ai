@@ -1,0 +1,275 @@
+{
+  "logs": "2026-03-29 03:10:11 [INFO] [api-gateway] POST /api/checkout/confirm - user_id: 8821\n2026-03-29 03:10:12 [INFO] [inventory-service] Verificando stock para order #ORD-4471\n2026-03-29 03:10:13 [WARNING] [inventory-service] Lock en tabla 'stock' tardando más de 1000ms\n2026-03-29 03:10:14 [INFO] [inventory-service] Stock confirmado. Llamando a payment-service\n2026-03-29 03:10:14 [INFO] [payment-service] Procesando pago con stripe.com (timeout: 5s)\n2026-03-29 03:10:18 [WARNING] [payment-service] stripe.com sin respuesta tras 4000ms\n2026-03-29 03:10:20 [ERROR] [payment-service] Timeout: stripe.com no respondió en 5800ms\n2026-03-29 03:10:20 [ERROR] [payment-service] Reintentando llamada a stripe (intento 1/3)\n2026-03-29 03:10:21 [ERROR] [payment-service] Reintentando llamada a stripe (intento 2/3)\n2026-03-29 03:10:22 [ERROR] [payment-service] Fallo definitivo. Todos los reintentos agotados.\n2026-03-29 03:10:22 [ERROR] [api-gateway] HTTP 503 Service Unavailable - user_id: 8821",
+  "postmortem": {
+    "en": {
+      "action_items": [
+        {
+          "description": "Add circuit breaker with fallback for Stripe API calls",
+          "owner": "Payment Service Team",
+          "priority": "HIGH"
+        },
+        {
+          "description": "Implement exponential backoff for payment retries",
+          "owner": "Payment Service Team",
+          "priority": "MEDIUM"
+        },
+        {
+          "description": "Monitor external payment latency and error rates",
+          "owner": "SRE Team",
+          "priority": "MEDIUM"
+        }
+      ],
+      "actions_taken": [
+        "No mitigation actions recorded in the logs"
+      ],
+      "attack_analysis": {
+        "attempt_count": 0,
+        "pattern": "No signs of attack",
+        "time_window": "0 seconds"
+      },
+      "confidence_level": "92%",
+      "context": {
+        "endpoint": "/api/checkout/confirm",
+        "origin": "Not identified",
+        "parameters": "user_id: 8821"
+      },
+      "design_issues": [
+        "Missing circuit breaker or fallback for external payment provider",
+        "Retry logic without backoff leads to rapid exhaustion of retries"
+      ],
+      "error_classification": {
+        "name": "ExternalAPITimeout",
+        "type": "ExternalDependency"
+      },
+      "evidence_lines": [
+        "2026-03-29 03:10:14 [INFO] [payment-service] Procesando pago con stripe.com (timeout: 5s)",
+        "2026-03-29 03:10:18 [WARNING] [payment-service] stripe.com sin respuesta tras 4000ms",
+        "2026-03-29 03:10:20 [ERROR] [payment-service] Timeout: stripe.com no respondió en 5800ms",
+        "2026-03-29 03:10:22 [ERROR] [payment-service] Fallo definitivo. Todos los reintentos agotados.",
+        "2026-03-29 03:10:22 [ERROR] [api-gateway] HTTP 503 Service Unavailable - user_id: 8821"
+      ],
+      "impact": {
+        "duration": "4 seconds",
+        "revenue_impact": "Not applicable",
+        "services_affected": [
+          "api-gateway",
+          "payment-service",
+          "inventory-service"
+        ],
+        "users_affected": "1"
+      },
+      "language": "en",
+      "lessons_learned": [
+        "External dependency failures can quickly cascade to user‑visible errors if not isolated.",
+        "Timeouts alone are insufficient; a fallback strategy is required for critical payment flows."
+      ],
+      "monitoring_recommendations": [
+        "p95 latency of Stripe API calls < 2s",
+        "Stripe error rate < 0.1% (5xx or timeouts)",
+        "Circuit breaker open/close metrics for payment-service"
+      ],
+      "root_cause": "TRIGGER: Stripe external API became unresponsive, causing the payment-service request to exceed its 5‑second timeout. CASCADE: Payment service timeout → automatic retry loop (3 attempts) → all retries exhausted → payment-service emitted fatal error → API gateway propagated HTTP 503 to client. EVIDENCE: [2026-03-29 03:10:14] \"Procesando pago con stripe.com (timeout: 5s)\"; [2026-03-29 03:10:18] \"stripe.com sin respuesta tras 4000ms\"; [2026-03-29 03:10:20] \"Timeout: stripe.com no respondió en 5800ms\"; [2026-03-29 03:10:22] \"Falló definitivo. Todos los reintentos agotados.\"; [2026-03-29 03:10:22] \"HTTP 503 Service Unavailable - user_id: 8821\". CONCLUSION: Lack of a circuit‑breaker/fallback for the external Stripe dependency allowed the timeout to cascade into a full checkout failure.",
+      "security_assessment": {
+        "details": "No signs of attack",
+        "detected": "no"
+      },
+      "severity": "P2",
+      "sre_metrics": {
+        "error_rates": "Payment-service timeout rate: <0.1%, API gateway 5xx: <0.05%",
+        "external_apis": "Stripe API success rate: >99.9%, latency p95 <2s",
+        "latency_percentiles": "p95 payment-service Stripe call: <2s, p99: <3s",
+        "resource_utilization": "Not applicable"
+      },
+      "summary": "A checkout request failed due to a timeout when calling the external Stripe API. The payment service exhausted its retries and returned a 503 error to the client, affecting a single user.",
+      "technical_fix": {
+        "definitive": "Implement a circuit‑breaker with fallback (e.g., queue payment for later processing) and exponential backoff retry strategy for external payment calls.",
+        "immediate": "Increase payment-service timeout and add short circuit‑breaker to fail fast when Stripe is unresponsive."
+      },
+      "timeline": [
+        {
+          "event": "API Gateway received POST /api/checkout/confirm for user_id 8821",
+          "time": "03:10:11",
+          "type": "info"
+        },
+        {
+          "event": "Inventory service reported lock on 'stock' table taking >1000ms",
+          "time": "03:10:13",
+          "type": "warning"
+        },
+        {
+          "event": "Payment service started processing payment with Stripe (timeout set to 5s)",
+          "time": "03:10:14",
+          "type": "info"
+        },
+        {
+          "event": "Payment service warning: no response from stripe.com after 4000ms",
+          "time": "03:10:18",
+          "type": "warning"
+        },
+        {
+          "event": "Payment service error: Timeout after 5800ms, retry 1/3 started",
+          "time": "03:10:20",
+          "type": "error"
+        },
+        {
+          "event": "Payment service error: Retry 2/3",
+          "time": "03:10:21",
+          "type": "error"
+        },
+        {
+          "event": "Payment service error: All retries exhausted, final failure",
+          "time": "03:10:22",
+          "type": "error"
+        },
+        {
+          "event": "API Gateway returned HTTP 503 Service Unavailable to user_id 8821",
+          "time": "03:10:22",
+          "type": "resolution"
+        }
+      ],
+      "title": "Payment Service Timeout Causing Checkout Failure"
+    },
+    "es": {
+      "action_items": [
+        {
+          "description": "Implementar circuit breaker en payment-service con fallback a un servicio de reserva.",
+          "owner": "Equipo de Backend",
+          "priority": "HIGH"
+        },
+        {
+          "description": "Revisar y ajustar los timeouts de las llamadas externas a Stripe.",
+          "owner": "Equipo de Infraestructura",
+          "priority": "MEDIUM"
+        },
+        {
+          "description": "Agregar métricas de latencia de Stripe en el dashboard de SRE.",
+          "owner": "Equipo de Observabilidad",
+          "priority": "LOW"
+        }
+      ],
+      "actions_taken": [
+        "Ninguna acción de mitigación registrada en los logs"
+      ],
+      "attack_analysis": {
+        "attempt_count": 0,
+        "pattern": "No identificado",
+        "time_window": "No identificado"
+      },
+      "confidence_level": "90%",
+      "context": {
+        "endpoint": "/api/checkout/confirm",
+        "origin": "api-gateway",
+        "parameters": "user_id: 8821"
+      },
+      "design_issues": [
+        "Falta de circuit breaker para la llamada a Stripe, lo que provocó reintentos sin límite y agotó recursos.",
+        "Ausencia de fallback o retry con backoff exponencial para la dependencia externa."
+      ],
+      "error_classification": {
+        "name": "Timeout",
+        "type": "Network"
+      },
+      "evidence_lines": [
+        "[ERROR] [payment-service] Timeout: stripe.com no respondió en 5800ms",
+        "[ERROR] [payment-service] Reintentando llamada a stripe (intento 1/3)",
+        "[ERROR] [payment-service] Reintentando llamada a stripe (intento 2/3)",
+        "[ERROR] [payment-service] Fallo definitivo. Todos los reintentos agotados.",
+        "[ERROR] [api-gateway] HTTP 503 Service Unavailable - user_id: 8821"
+      ],
+      "impact": {
+        "duration": "2 segundos",
+        "revenue_impact": "Unknown",
+        "services_affected": [
+          "payment-service",
+          "api-gateway"
+        ],
+        "users_affected": "1"
+      },
+      "language": "es",
+      "lessons_learned": [
+        "Las dependencias externas deben estar protegidas con circuit breakers para evitar cascadas de fallos.",
+        "Los timeouts configurados deben ser coherentes con los SLA de los servicios externos."
+      ],
+      "monitoring_recommendations": [
+        "p95 latency de Stripe API < 2s",
+        "Tasa de timeouts de Stripe > 0.1%",
+        "Número de reintentos por solicitud > 0"
+      ],
+      "root_cause": "TRIGGER INICIAL: Stripe.com no respondió dentro del timeout de 5s configurado en payment-service. CASCADA: El timeout provocó reintentos que agotaron el límite, generando un error fatal en payment-service y, al no poder completar la transacción, api-gateway devolvió HTTP 503 al cliente. EVIDENCIA: \"[ERROR] [payment-service] Timeout: stripe.com no respondió en 5800ms\" y \"[ERROR] [api-gateway] HTTP 503 Service Unavailable - user_id: 8821\". CONCLUSIÓN: La falta de un mecanismo de circuit breaker y la ausencia de un fallback para la dependencia externa permitieron que la latencia de Stripe se convirtiera en una caída de servicio.",
+      "security_assessment": {
+        "details": "Sin indicios de ataque",
+        "detected": "no"
+      },
+      "severity": "P2",
+      "sre_metrics": {
+        "error_rates": "Tasa de errores 5xx: <0.5% en api-gateway, Tasa de timeouts en payment-service: <0.1%",
+        "external_apis": "stripe.com latency p95: <2s, success rate: >99%",
+        "latency_percentiles": "p95: <200ms, p99: <500ms para /api/checkout/confirm",
+        "resource_utilization": "Uso de CPU y memoria en payment-service < 70%, pool de conexiones a Stripe < 80%"
+      },
+      "summary": "El servicio de pagos falló al no recibir respuesta de Stripe dentro del timeout configurado, lo que provocó un 503 en el gateway y bloqueó la confirmación de la compra para un usuario.",
+      "technical_fix": {
+        "definitive": "Implementar circuit breaker con fallback a un servicio de reserva y establecer un timeout más conservador de 3s para Stripe.",
+        "immediate": "Desactivar los reintentos automáticos y devolver un error 502 al cliente."
+      },
+      "timeline": [
+        {
+          "event": "api-gateway recibió POST /api/checkout/confirm",
+          "time": "03:10:11",
+          "type": "info"
+        },
+        {
+          "event": "inventory-service verificó stock para order #ORD-4471",
+          "time": "03:10:12",
+          "type": "info"
+        },
+        {
+          "event": "inventory-service emitió WARNING: Lock en tabla 'stock' tardando más de 1000ms",
+          "time": "03:10:13",
+          "type": "warning"
+        },
+        {
+          "event": "inventory-service confirmó stock y llamó a payment-service",
+          "time": "03:10:14",
+          "type": "info"
+        },
+        {
+          "event": "payment-service inició pago con stripe.com (timeout: 5s)",
+          "time": "03:10:14",
+          "type": "info"
+        },
+        {
+          "event": "payment-service WARNING: stripe.com sin respuesta tras 4000ms",
+          "time": "03:10:18",
+          "type": "warning"
+        },
+        {
+          "event": "payment-service ERROR: Timeout: stripe.com no respondió en 5800ms",
+          "time": "03:10:20",
+          "type": "error"
+        },
+        {
+          "event": "payment-service ERROR: Reintentando llamada a stripe (intento 1/3)",
+          "time": "03:10:20",
+          "type": "error"
+        },
+        {
+          "event": "payment-service ERROR: Reintentando llamada a stripe (intento 2/3)",
+          "time": "03:10:21",
+          "type": "error"
+        },
+        {
+          "event": "payment-service ERROR: Fallo definitivo. Todos los reintentos agotados",
+          "time": "03:10:22",
+          "type": "error"
+        },
+        {
+          "event": "api-gateway ERROR: HTTP 503 Service Unavailable - user_id: 8821",
+          "time": "03:10:22",
+          "type": "error"
+        }
+      ],
+      "title": "Timeout en Stripe provocó 503 en checkout"
+    }
+  }
+}

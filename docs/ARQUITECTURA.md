@@ -10,7 +10,8 @@ Postmortem.ai convierte logs, stacktraces o una descripción libre en un postmor
 Navegador ──POST /api/analyze──▶ Flask
   (X-Client-Id)                   │
                                   ├─ Fase 1 · Filtro local
-                                  │    Quita ruido (INFO/DEBUG), hashes, UUIDs y direcciones.
+                                  │    Aparta INFO/DEBUG, hashes, UUIDs y direcciones para el triage
+                                  │    y la caché (el modelo recibe el texto sin este filtro).
                                   │    Si no hay señal de incidente, responde sin llamar a la IA.
                                   │
                                   ├─ Fase 2 · Caché por similitud (aislada por navegador)
@@ -53,14 +54,15 @@ Esto no es autenticación. Quien copie el `localStorage` de un navegador obtiene
 
 ## Datos que salen del servidor
 
-- El contenido filtrado de la fase 1 se envía a Groq o a Anthropic para generar el postmortem. Ninguno de los dos usa los datos de su API para entrenar por defecto, pero el texto sí sale de nuestra infraestructura. Por eso la interfaz pide quitar contraseñas y tokens antes de pegar.
+- Antes de la fase 1, `backend/services/redaction.py` sustituye los secretos habituales por `[REDACTED]`. Es de mejor esfuerzo y no cubre datos personales.
+- El contenido enmascarado (recortado si es muy largo, sin el filtro de ruido de la fase 1) se envía a Groq o a Anthropic para generar el postmortem. Ninguno de los dos usa los datos de su API para entrenar por defecto, pero el texto sí sale de nuestra infraestructura. Por eso la interfaz pide quitar contraseñas y tokens antes de pegar.
 - La base de datos guarda el postmortem generado y, en la caché, hasta 2.000 caracteres del contenido normalizado (sin timestamps, IPs, UUIDs ni números largos).
 
 ## Límites de confianza
 
 | Entrada | Tratamiento |
 |---------|-------------|
-| Texto pegado por la persona | Se trata como datos. Se filtra antes de llegar al modelo y nunca se ejecuta. |
+| Texto pegado por la persona | Se trata como datos. Se enmascaran los secretos habituales antes de llegar al modelo y nunca se ejecuta. |
 | Respuesta del modelo | Se parsea como JSON. Si no es válida, el análisis falla con un error en lugar de mostrar contenido inventado. |
 | `X-Client-Id` | Se valida con `^[A-Za-z0-9-]{16,128}$`. Un valor inválido se trata como anónimo. |
 | Navegador | CSP estricta (`script-src 'self'`, `font-src 'self'`), `X-Frame-Options: DENY`, sin cookies. Las fuentes se sirven desde el propio dominio. |

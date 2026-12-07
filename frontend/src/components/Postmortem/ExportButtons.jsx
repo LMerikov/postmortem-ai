@@ -6,7 +6,7 @@ import { useToast } from '../UI/Toast'
 import { LoadingSpinner } from '../UI/LoadingSpinner'
 import { useMediaQuery } from '../../lib/useMediaQuery'
 
-export function ExportButtons({ postmortem, severity = '', alwaysOpen = false }) {
+export function ExportButtons({ postmortem, postmortemId, createdAt, severity = '', alwaysOpen = false }) {
   const { t } = useTranslation()
   const wide = useMediaQuery('(min-width: 1024px)')
   const [expanded, setExpanded] = useState(false)
@@ -52,7 +52,7 @@ export function ExportButtons({ postmortem, severity = '', alwaysOpen = false })
     <div className="flex flex-wrap items-center gap-3">
       <button
         type="button"
-        onClick={() => withLoading('pdf', 'PDF', () => exportPDF(postmortem))}
+        onClick={() => withLoading('pdf', 'PDF', () => exportPDF(postmortem, { postmortemId, createdAt }))}
         disabled={loading.pdf}
         aria-busy={loading.pdf || undefined}
         className={`btn-primary ${severity === 'P0' ? 'after:bg-text hover:after:bg-bg' : ''}`}
@@ -62,7 +62,7 @@ export function ExportButtons({ postmortem, severity = '', alwaysOpen = false })
       </button>
       <button
         type="button"
-        onClick={() => withLoading('md', 'Markdown', () => exportMarkdown(postmortem))}
+        onClick={() => withLoading('md', 'Markdown', () => exportMarkdown(postmortem, { postmortemId, createdAt }))}
         disabled={loading.md}
         aria-busy={loading.md || undefined}
         className="btn-secondary"
@@ -79,6 +79,8 @@ export function ExportButtons({ postmortem, severity = '', alwaysOpen = false })
 
 ExportButtons.propTypes = {
   postmortem: PropTypes.object.isRequired,
+  postmortemId: PropTypes.string,
+  createdAt: PropTypes.string,
   severity: PropTypes.string,
   alwaysOpen: PropTypes.bool,
 }

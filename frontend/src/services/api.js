@@ -73,11 +73,11 @@ function processStreamBuffer(buffer, onChunk, onComplete, onError) {
 }
 
 
-export async function analyzeLogsStream(content, onChunk, onComplete, onError) {
+export async function analyzeLogsStream(content, onChunk, onComplete, onError, language) {
   const res = await apiFetch(`${BASE}/analyze`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ content, stream: true }),
+    body: JSON.stringify({ content, stream: true, language }),
   })
   if (!res.ok) {
     const err = await res.json()
@@ -95,11 +95,12 @@ export async function analyzeLogsStream(content, onChunk, onComplete, onError) {
   }
 }
 
-export async function analyzeLogs(content, { signal } = {}) {
+// language: idioma en que el modelo redacta el postmortem ('es' o 'en').
+export async function analyzeLogs(content, { signal, language } = {}) {
   const res = await apiFetch(`${BASE}/analyze`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ content }),
+    body: JSON.stringify({ content, language }),
     signal,
   })
   if (!res.ok) {
@@ -109,6 +110,13 @@ export async function analyzeLogs(content, { signal } = {}) {
     err.retryAfter = body.retry_after ?? (Number(res.headers.get('Retry-After')) || undefined)
     throw err
   }
+  return res.json()
+}
+
+/** Demo mode: whether the server only accepts the bundled examples, and which ones. */
+export async function getDemo() {
+  const res = await apiFetch(`${BASE}/demo`)
+  if (!res.ok) return { enabled: false, examples: [] }
   return res.json()
 }
 
@@ -150,25 +158,37 @@ function triggerDownload(url, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 100)
 }
 
-export async function exportMarkdown(postmortem) {
-  const res = await apiFetch(`${BASE}/export/markdown`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ postmortem }),
-  })
-  if (!res.ok) throw new Error('Error al exportar')
-  const blob = await res.blob()
-  triggerDownload(URL.createObjectURL(blob), `${postmortem.title?.replaceAll(/\s+/g, '_') || 'postmortem'}.md`)
+/**
+ * Lo que el backend necesita para escribir la hora de creación en la zona del usuario
+ * (backend/services/export_time.py): el id para leer la hora guardada, el nombre de la zona y
+ * el desfase en minutos que calcula el navegador para ese instante, con sus datos de zonas al día.
+ */
+export function exportTimeFields({ postmortemId, createdAt } = {}) {
+  const at = createdAt ? new Date(createdAt) : new Date()
+  const offset = -at.getTimezoneOffset()
+  return {
+    postmortem_id: postmortemId || undefined,
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    utc_offset: Number.isFinite(offset) ? offset : undefined,
+  }
 }
 
-export async function exportPDF(postmortem) {
-  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
-  const res = await apiFetch(`${BASE}/export/pdf`, {
+async function exportFile(format, postmortem, saved) {
+  const res = await apiFetch(`${BASE}/export/${format === 'md' ? 'markdown' : 'pdf'}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ postmortem, timezone }),
+    body: JSON.stringify({ postmortem, ...exportTimeFields(saved) }),
   })
   if (!res.ok) throw new Error('Error al exportar')
   const blob = await res.blob()
-  triggerDownload(URL.createObjectURL(blob), `${postmortem.title?.replaceAll(/\s+/g, '_') || 'postmortem'}.pdf`)
+  triggerDownload(URL.createObjectURL(blob), `${postmortem.title?.replaceAll(/\s+/g, '_') || 'postmortem'}.${format}`)
+}
+
+/** `saved` = { postmortemId, createdAt } del postmortem guardado, si lo hay. */
+export function exportMarkdown(postmortem, saved) {
+  return exportFile('md', postmortem, saved)
+}
+
+export function exportPDF(postmortem, saved) {
+  return exportFile('pdf', postmortem, saved)
 }

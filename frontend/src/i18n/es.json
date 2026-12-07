@@ -211,5 +211,34 @@
     "closeHint": "¿Verificaste los puntos contra los logs? La marca se guarda solo en este navegador.",
     "undoHint": "Pulsa de nuevo para quitar la marca.",
     "localNote": "Las tareas marcadas se guardan solo en este navegador; quien abra el enlace verá las suyas."
+  },
+  "demo": {
+    "title": "Modo demo",
+    "notice": "Esta demo analiza solo los incidentes de ejemplo, sin llamar a un modelo: elige uno y pulsa Generar postmortem. Para analizar tus propios logs,",
+    "install": "instálalo con tu clave de API.",
+    "only": "En esta demo solo se pueden analizar los incidentes de ejemplo. Para tus propios logs, instala Postmortem.ai con tu clave de API."
+  },
+  "verification": {
+    "removedTitle_one": "Se quitó {{count}} afirmación que no aparece en los logs",
+    "removedTitle_other": "Se quitaron {{count}} afirmaciones que no aparecen en los logs",
+    "removedBody": "El modelo citó líneas, horas o acciones que no están en lo que pegaste, así que se quitaron del borrador.",
+    "confidenceCapped": "La confianza se limitó (el modelo decía {{from}}).",
+    "mentionsTitle": "Datos sin respaldo en los logs",
+    "mentionsBody": "El texto menciona versiones, horas o cifras que no aparecen en los logs; compruébalas antes de compartirlo:",
+    "showRemoved": "Ver lo que se quitó",
+    "quotes": "Citas",
+    "events": "Eventos de la línea de tiempo",
+    "actions": "Acciones"
+  },
+  "reduction": {
+    "title": "El modelo no vio el log entero",
+    "body": "El log tiene {{original}} líneas y no cabe en el límite del modelo, así que recibió {{sent}} líneas seleccionadas.",
+    "collapsed_one": "Se resumió {{count}} línea repetida.",
+    "collapsed_other": "Se resumieron {{count}} líneas repetidas.",
+    "omitted_one": "Se omitió {{count}} línea sin errores ni avisos.",
+    "omitted_other": "Se omitieron {{count}} líneas sin errores ni avisos.",
+    "signalAll_one": "La única línea con WARN o ERROR llegó al modelo.",
+    "signalAll_other": "Las {{count}} líneas con WARN o ERROR llegaron al modelo.",
+    "signalPartial": "Solo {{sent}} de {{total}} líneas con WARN o ERROR llegaron al modelo: revisa el log si falta algo en el análisis."
   }
 }

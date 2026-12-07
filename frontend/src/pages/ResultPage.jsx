@@ -68,12 +68,13 @@ export function ResultPage() {
   const { t } = useTranslation()
   const { id } = useParams()
   const [pm, setPm] = useState(null)
+  const [createdAt, setCreatedAt] = useState()
   const [status, setStatus] = useState('loading')
 
   useEffect(() => {
     setStatus('loading')
     getPostmortem(id)
-      .then(data => { setPm(data.data); setStatus('ready') })
+      .then(data => { setPm(data.data); setCreatedAt(data.created_at); setStatus('ready') })
       .catch(() => setStatus('missing'))
   }, [id])
 
@@ -108,7 +109,7 @@ export function ResultPage() {
             animate={{ y: 0 }}
             transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
           >
-            <PostmortemView postmortem={pm} id={id} showExport />
+            <PostmortemView postmortem={pm} id={id} createdAt={createdAt} showExport />
           </motion.div>
         </div>
       )}

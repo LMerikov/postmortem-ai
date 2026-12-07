@@ -1,0 +1,34 @@
+name: Feature request / Proponer una mejora
+description: An idea or improvement. / Una idea o mejora.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        You can write in English or Spanish. / Puedes escribir en español o en inglés.
+        For larger changes, agree on the approach here before opening a pull request.
+        Para cambios grandes, acordemos el enfoque aquí antes de abrir un pull request.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / Problema
+      description: What is hard or missing today? / ¿Qué cuesta o falta hoy?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal / Propuesta
+      description: What would you change, and how would someone use it? / ¿Qué cambiarías y cómo se usaría?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered / Alternativas consideradas
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Contributing / Contribuir
+      options:
+        - label: I would like to work on this. / Me gustaría trabajar en esto.

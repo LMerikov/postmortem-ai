@@ -1,0 +1,271 @@
+{
+  "logs": "2026-09-14T02:58:01.112Z INFO  [orders-api] pod=orders-api-7c9f4-xk2lp GET /api/orders/88213 200 41ms\n2026-09-14T03:00:00.004Z INFO  [cron] Starting job \"monthly-invoice-report\" (batch_size=50000)\n2026-09-14T03:00:02.871Z INFO  [reports-worker] Opened 30 connections to postgres-primary:5432 for report export\n2026-09-14T03:00:09.402Z WARN  [orders-api] HikariPool-1 - Connection is not available, request timed out after 3000ms (active=20, idle=0, waiting=37)\n2026-09-14T03:00:09.415Z ERROR [orders-api] POST /api/checkout 500 3021ms - SQLTransientConnectionException: HikariPool-1 - Connection is not available\n2026-09-14T03:00:11.090Z WARN  [postgres-primary] FATAL: remaining connection slots are reserved for non-replication superuser connections\n2026-09-14T03:00:11.233Z ERROR [payments-api] could not obtain connection: too many clients already (max_connections=100)\n2026-09-14T03:00:12.004Z ERROR [orders-api] POST /api/checkout 500 3008ms - SQLTransientConnectionException\n2026-09-14T03:00:14.551Z WARN  [alertmanager] FIRING CheckoutErrorRateHigh error_rate=38.2% threshold=5% for=1m\n2026-09-14T03:00:19.870Z ERROR [orders-api] readiness probe failed: db check timeout after 2000ms\n2026-09-14T03:00:20.112Z WARN  [kubelet] orders-api-7c9f4-xk2lp Readiness probe failed, removing from service endpoints\n2026-09-14T03:00:31.008Z INFO  [pagerduty] Incident #4471 triggered, assigned to on-call: platform-team\n2026-09-14T03:04:12.330Z INFO  [ops] On-call acknowledged #4471, investigating postgres connections\n2026-09-14T03:07:45.019Z INFO  [ops] pg_stat_activity: 64 idle-in-transaction connections from reports-worker\n2026-09-14T03:08:02.441Z INFO  [ops] Paused cron job \"monthly-invoice-report\"; terminated reports-worker connections\n2026-09-14T03:08:05.900Z INFO  [orders-api] HikariPool-1 - Pool stats (active=6, idle=14, waiting=0)\n2026-09-14T03:08:30.004Z INFO  [alertmanager] RESOLVED CheckoutErrorRateHigh error_rate=0.4%\n2026-09-14T03:09:00.120Z INFO  [kubelet] orders-api-7c9f4-xk2lp Readiness probe succeeded",
+  "postmortem": {
+    "es": {
+      "action_items": [
+        {
+          "description": "Agregar timeout y cierre automático de conexiones en reports‑worker y cualquier job batch.",
+          "owner": "Equipo de backend",
+          "priority": "HIGH"
+        },
+        {
+          "description": "Configurar PostgreSQL: reducir max_connections o habilitar idle‑in‑transaction timeout.",
+          "owner": "Equipo de DBOps",
+          "priority": "MEDIUM"
+        },
+        {
+          "description": "Implementar circuit breaker y fallback en orders‑api para errores de base de datos.",
+          "owner": "Equipo de plataforma",
+          "priority": "MEDIUM"
+        }
+      ],
+      "actions_taken": [
+        "Pausado cron job \"monthly-invoice-report\"",
+        "Terminadas conexiones reports‑worker",
+        "Reiniciado pod orders‑api mediante kubelet readiness probe"
+      ],
+      "attack_analysis": {
+        "attempt_count": 0,
+        "pattern": "No se detectó ataque",
+        "time_window": "0 segundos"
+      },
+      "confidence_level": "92%",
+      "context": {
+        "endpoint": "/api/checkout",
+        "origin": "No identificado",
+        "parameters": "No identificado"
+      },
+      "design_issues": [
+        "Falta de cierre automático de conexiones en jobs batch (reports‑worker) → conexiones idle‑in‑transaction acumuladas",
+        "Ausencia de límite de conexiones por cliente y timeout para idle‑in‑transaction en PostgreSQL",
+        "Sin circuit breaker ni fallback en orders‑api ante fallos de base de datos"
+      ],
+      "error_classification": {
+        "name": "ConnectionPoolExhausted",
+        "type": "Database"
+      },
+      "evidence_lines": [
+        "2026-09-14T03:00:02.871Z INFO  [reports-worker] Opened 30 connections to postgres-primary:5432 for report export",
+        "2026-09-14T03:07:45.019Z INFO  [ops] pg_stat_activity: 64 idle-in-transaction connections from reports-worker",
+        "2026-09-14T03:00:09.402Z WARN  [orders-api] HikariPool-1 - Connection is not available, request timed out after 3000ms (active=20, idle=0, waiting=37)",
+        "2026-09-14T03:00:11.090Z WARN  [postgres-primary] FATAL: remaining connection slots are reserved for non-replication superuser connections",
+        "2026-09-14T03:00:14.551Z WARN  [alertmanager] FIRING CheckoutErrorRateHigh error_rate=38.2% threshold=5% for=1m"
+      ],
+      "impact": {
+        "duration": "8 minutos 51 segundos",
+        "revenue_impact": "Desconocido",
+        "services_affected": [
+          "orders-api",
+          "payments-api"
+        ],
+        "users_affected": "2 usuarios (dos solicitudes POST /api/checkout fallidas)"
+      },
+      "language": "es",
+      "lessons_learned": [
+        "Los jobs batch pueden consumir rápidamente recursos críticos si no gestionan correctamente sus conexiones.",
+        "Los alertas de alta tasa de error deben correlacionarse rápidamente con métricas de recursos de base de datos."
+      ],
+      "monitoring_recommendations": [
+        "Metric \"pg_connections_total\" con umbral de uso > 80% para disparar alerta.",
+        "HikariPool active/idle/waiting metrics por servicio.",
+        "Contador de conexiones idle‑in‑transaction en PostgreSQL."
+      ],
+      "root_cause": "TRIGGER INICIAL: El job cron \"monthly-invoice-report\" abrió 30 conexiones a postgres-primary y dejó 64 conexiones idle‑in‑transaction sin cerrarlas, consumiendo la mayor parte de los max_connections=100. CASCADA: Conexiones abiertas → pool Hikari en orders‑api agota sus sockets → request timeout → SQLTransientConnectionException → errores 500 en checkout → readiness probe falla → pod removido del service endpoints. EVIDENCIA: [2026-09-14T03:00:02.871Z INFO  [reports‑worker] Opened 30 connections to postgres-primary:5432]; [2026-09-14T03:07:45.019Z INFO  [ops] pg_stat_activity: 64 idle‑in‑transaction connections from reports‑worker]; [2026-09-14T03:00:09.402Z WARN  [orders‑api] HikariPool-1 - Connection is not available]; [2026-09-14T03:00:11.090Z WARN  [postgres‑primary] FATAL: remaining connection slots are reserved for non‑replication superuser connections]; [2026-09-14T03:00:14.551Z WARN  [alertmanager] FIRING CheckoutErrorRateHigh error_rate=38.2%]. CONCLUSIÓN: Falta de gestión de ciclo de vida de conexiones en el job batch y ausencia de límites/timeout para conexiones idle‑in‑transaction provocaron agotamiento de recursos de base de datos, propagándose a los servicios dependientes.",
+      "security_assessment": {
+        "details": "Sin indicios de ataque",
+        "detected": "no"
+      },
+      "severity": "P1",
+      "sre_metrics": {
+        "error_rates": "Tasa de errores 5xx en orders‑api: <0.5%, tasa de timeouts DB: <0.1%",
+        "external_apis": "No aplica",
+        "latency_percentiles": "p95 checkout endpoint: <300ms, p99: <500ms (objetivo)",
+        "resource_utilization": "Postgres max_connections usage <70%, HikariPool waiting <5%"
+      },
+      "summary": "El job cron \"monthly-invoice-report\" abrió cientos de conexiones a la base de datos y no las cerró, agotando los slots de conexión. Esto provocó timeouts en HikariPool, errores 500 en /api/checkout y la eliminación del pod orders‑api del endpoint por fallas de readiness.",
+      "technical_fix": {
+        "definitive": "Implementar gestión de ciclo de vida de conexiones en los workers (uso de try‑with‑resources o pool con timeout), reducir batch_size, configurar max_connections y idle‑in‑transaction timeout en PostgreSQL, y añadir circuit breaker en orders‑api para degradar gracefully ante falta de DB.",
+        "immediate": "Pausar el job \"monthly-invoice-report\" y cerrar todas las conexiones idle‑in‑transaction del worker."
+      },
+      "timeline": [
+        {
+          "event": "Inicio del job cron \"monthly-invoice-report\" con batch_size=50000",
+          "time": "03:00:00.004Z",
+          "type": "info"
+        },
+        {
+          "event": "WARN HikariPool-1 - Connection is not available, request timed out after 3000ms (active=20, idle=0, waiting=37)",
+          "time": "03:00:09.402Z",
+          "type": "warning"
+        },
+        {
+          "event": "WARN postgres-primary - FATAL: remaining connection slots are reserved for non-replication superuser connections",
+          "time": "03:00:11.090Z",
+          "type": "warning"
+        },
+        {
+          "event": "WARN alertmanager - FIRING CheckoutErrorRateHigh error_rate=38.2% threshold=5% for=1m",
+          "time": "03:00:14.551Z",
+          "type": "warning"
+        },
+        {
+          "event": "ERROR orders‑api readiness probe failed: db check timeout after 2000ms",
+          "time": "03:00:19.870Z",
+          "type": "error"
+        },
+        {
+          "event": "INFO ops - Paused cron job \"monthly-invoice-report\"; terminated reports‑worker connections",
+          "time": "03:08:02.441Z",
+          "type": "action"
+        },
+        {
+          "event": "INFO alertmanager - RESOLVED CheckoutErrorRateHigh error_rate=0.4%",
+          "time": "03:08:30.004Z",
+          "type": "resolution"
+        },
+        {
+          "event": "INFO kubelet - orders‑api readiness probe succeeded",
+          "time": "03:09:00.120Z",
+          "type": "resolution"
+        }
+      ],
+      "title": "Agotamiento de conexiones PostgreSQL por job mensual de informes"
+    },
+    "en": {
+      "action_items": [
+        {
+          "description": "Add idle‑in‑transaction timeout and connection‑pool size limits to the reports‑worker job",
+          "owner": "Platform Team",
+          "priority": "HIGH"
+        },
+        {
+          "description": "Deploy circuit‑breaker in orders‑api for DB connectivity failures",
+          "owner": "Backend Team",
+          "priority": "HIGH"
+        },
+        {
+          "description": "Set PostgreSQL max_connections per role and monitor connection usage alerts",
+          "owner": "DB Admin Team",
+          "priority": "MEDIUM"
+        },
+        {
+          "description": "Review and reduce batch_size for monthly‑invoice‑report or split into smaller chunks",
+          "owner": "Data Engineering",
+          "priority": "MEDIUM"
+        }
+      ],
+      "actions_taken": [
+        "No mitigation actions recorded in the logs"
+      ],
+      "attack_analysis": {
+        "attempt_count": 2,
+        "pattern": "Rapid consecutive checkout requests from the same service experiencing DB connection timeout",
+        "time_window": "10 seconds"
+      },
+      "confidence_level": "92%",
+      "context": {
+        "endpoint": "POST /api/checkout",
+        "origin": "Not identified",
+        "parameters": "order_id=88213 (in earlier GET), batch_size=50000 (cron job)"
+      },
+      "design_issues": [
+        "Unbounded number of DB connections opened by the monthly‑invoice‑report job",
+        "Reports‑worker left idle‑in‑transaction sessions, preventing connection reuse",
+        "Orders‑api lacks a circuit‑breaker or fallback when DB connections are exhausted",
+        "No timeout or back‑pressure mechanism on the cron job to limit concurrent DB usage"
+      ],
+      "error_classification": {
+        "name": "ConnectionPoolExhausted",
+        "type": "Database"
+      },
+      "evidence_lines": [
+        "2026-09-14T03:00:02.871Z INFO  [reports-worker] Opened 30 connections to postgres-primary:5432 for report export",
+        "2026-09-14T03:00:11.090Z WARN  [postgres-primary] FATAL: remaining connection slots are reserved for non-replication superuser connections",
+        "2026-09-14T03:07:45.019Z INFO  [ops] pg_stat_activity: 64 idle-in-transaction connections from reports-worker",
+        "2026-09-14T03:00:09.402Z WARN  [orders-api] HikariPool-1 - Connection is not available, request timed out after 3000ms (active=20, idle=0, waiting=37)"
+      ],
+      "impact": {
+        "duration": "8 minutes 51 seconds",
+        "revenue_impact": "Unknown",
+        "services_affected": [
+          "orders-api",
+          "payments-api",
+          "reports-worker"
+        ],
+        "users_affected": "2"
+      },
+      "language": "en",
+      "lessons_learned": [
+        "Batch jobs must be throttled to avoid exhausting shared resources",
+        "Readiness probes should consider transient DB saturation and not immediately remove pods",
+        "Idle‑in‑transaction sessions can quickly consume connection slots and must be cleaned up"
+      ],
+      "monitoring_recommendations": [
+        "PostgreSQL connection count per role (p95 < 80% of max_connections)",
+        "HikariPool waiting thread count (should stay < 5)",
+        "Checkout endpoint error rate (5xx) alert threshold 1% for 5m",
+        "Idle‑in‑transaction session duration (p99 < 30s)"
+      ],
+      "root_cause": "TRIGGER: The scheduled cron job \"monthly‑invoice‑report\" started at 03:00:00 with a batch size of 50,000 and opened 30 connections to postgres‑primary, later leaving 64 idle‑in‑transaction connections from the reports‑worker. CASCADE: Excessive open connections → PostgreSQL max_connections reached → new connection requests from orders‑api timed out (HikariPool timeout) → checkout endpoint returned 500 errors → alert fired → readiness probe failed → pod removed from service endpoints. EVIDENCE: [2026-09-14T03:00:02.871Z INFO  [reports‑worker] Opened 30 connections to postgres‑primary:5432 for report export]; [2026-09-14T03:00:11.090Z WARN  [postgres‑primary] FATAL: remaining connection slots are reserved for non‑replication superuser connections]; [2026-09-14T03:07:45.019Z INFO  [ops] pg_stat_activity: 64 idle‑in‑transaction connections from reports‑worker]; [2026-09-14T03:00:09.402Z WARN  [orders‑api] HikariPool-1 - Connection is not available, request timed out after 3000ms]; CONCLUSION: The root cause was uncontrolled database connection usage by the report job, combined with the lack of a circuit‑breaker or connection‑limit guard in orders‑api, which allowed the exhaustion to cascade into a service outage.",
+      "security_assessment": {
+        "details": "No signs of attack",
+        "detected": "no"
+      },
+      "severity": "P1",
+      "sre_metrics": {
+        "error_rates": "5xx error rate <0.5% per minute, DB connection timeout rate <0.1%",
+        "external_apis": "No external API calls involved",
+        "latency_percentiles": "p95 checkout latency <200ms, p99 <500ms for /api/checkout",
+        "resource_utilization": "Postgres max_connections 100, connection pool usage per service, CPU <70%"
+      },
+      "summary": "A scheduled monthly report job opened a large number of PostgreSQL connections and left many idle‑in‑transaction sessions, exhausting the database's max_connections limit. This caused connection timeouts in the orders‑api, resulting in 500 errors for checkout requests and a temporary removal of the orders‑api pod from service endpoints. The issue was resolved by pausing the cron job and terminating the stray connections.",
+      "technical_fix": {
+        "definitive": "Implement connection‑pool limits and idle‑in‑transaction timeout for batch jobs; add circuit‑breaker and retry logic in orders‑api; enforce a lower max_connections per service and monitor connection usage",
+        "immediate": "Pause the offending cron job and terminate idle‑in‑transaction connections to free DB slots"
+      },
+      "timeline": [
+        {
+          "event": "HikariPool-1 reported connection timeout after 3000ms (active=20, idle=0, waiting=37)",
+          "time": "03:00:09.402",
+          "type": "warning"
+        },
+        {
+          "event": "orders‑api returned 500 for POST /api/checkout – SQLTransientConnectionException",
+          "time": "03:00:09.415",
+          "type": "error"
+        },
+        {
+          "event": "Postgres primary logged FATAL: remaining connection slots are reserved for non‑replication superuser connections",
+          "time": "03:00:11.090",
+          "type": "error"
+        },
+        {
+          "event": "payments‑api could not obtain connection: too many clients already (max_connections=100)",
+          "time": "03:00:11.233",
+          "type": "error"
+        },
+        {
+          "event": "orders‑api readiness probe failed: db check timeout after 2000ms",
+          "time": "03:00:19.870",
+          "type": "error"
+        },
+        {
+          "event": "Kubelet removed orders‑api pod from service endpoints due to failed readiness probe",
+          "time": "03:00:20.112",
+          "type": "action"
+        },
+        {
+          "event": "Ops team paused monthly‑invoice‑report cron job and terminated reports‑worker connections",
+          "time": "03:08:02.441",
+          "type": "action"
+        },
+        {
+          "event": "Kubelet readiness probe succeeded, pod returned to service endpoints",
+          "time": "03:09:00.120",
+          "type": "resolution"
+        }
+      ],
+      "title": "Checkout failures due to PostgreSQL connection exhaustion caused by monthly report job"
+    }
+  }
+}

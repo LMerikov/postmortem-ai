@@ -211,5 +211,34 @@
     "closeHint": "Did you check the points against the logs? The mark is saved only in this browser.",
     "undoHint": "Press again to remove the mark.",
     "localNote": "Ticked tasks are saved only in this browser; whoever opens the link sees their own."
+  },
+  "demo": {
+    "title": "Demo mode",
+    "notice": "This demo only analyzes the example incidents, without calling a model: pick one and press Generate postmortem. To analyze your own logs,",
+    "install": "install it with your API key.",
+    "only": "This demo only analyzes the example incidents. For your own logs, install Postmortem.ai with your API key."
+  },
+  "verification": {
+    "removedTitle_one": "{{count}} claim not found in the logs was removed",
+    "removedTitle_other": "{{count}} claims not found in the logs were removed",
+    "removedBody": "The model quoted lines, times or actions that are not in what you pasted, so they were removed from the draft.",
+    "confidenceCapped": "Confidence was capped (the model said {{from}}).",
+    "mentionsTitle": "Details not backed by the logs",
+    "mentionsBody": "The text mentions versions, times or figures that do not appear in the logs; check them before sharing:",
+    "showRemoved": "Show what was removed",
+    "quotes": "Quotes",
+    "events": "Timeline events",
+    "actions": "Actions"
+  },
+  "reduction": {
+    "title": "The model did not see the whole log",
+    "body": "The log has {{original}} lines and does not fit the model's limit, so it received {{sent}} selected lines.",
+    "collapsed_one": "{{count}} repeated line was summarized.",
+    "collapsed_other": "{{count}} repeated lines were summarized.",
+    "omitted_one": "{{count}} line without errors or warnings was left out.",
+    "omitted_other": "{{count}} lines without errors or warnings were left out.",
+    "signalAll_one": "The only WARN or ERROR line reached the model.",
+    "signalAll_other": "All {{count}} WARN or ERROR lines reached the model.",
+    "signalPartial": "Only {{sent}} of {{total}} WARN or ERROR lines reached the model: check the log if the analysis is missing something."
   }
 }

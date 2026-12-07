@@ -32,7 +32,7 @@ Se usa justo después de un incidente. Entradas típicas: archivos `.log`, `.txt
 
 ## Brand Commitments
 
-- Nombre: Postmortem.ai (dominio postmortem-ai.xyz).
+- Nombre: Postmortem.ai. Sin dominio propio por ahora; la demo pública está en https://postmortem-ai-demo.onrender.com.
 - Español e inglés son parte de la identidad del producto, no un añadido.
 - El logo actual (línea de pulso) no fue declarado vinculante.
 

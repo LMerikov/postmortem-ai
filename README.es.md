@@ -10,7 +10,11 @@
 
 Postmortem.ai convierte logs, stacktraces o una descripción del incidente en un postmortem estructurado: timeline, causa raíz, impacto, tareas de seguimiento y recomendaciones de monitoreo. El resultado se exporta en PDF o Markdown.
 
+**[Prueba la demo en línea →](https://postmortem-ai-demo.onrender.com)** (modo demo: incidentes de ejemplo, sin registro; la primera visita puede tardar un minuto mientras el servidor gratuito despierta)
+
 Español e inglés · Sin registro · Se ejecuta en local (ver [Inicio rápido](#inicio-rápido))
+
+![Pegar logs, generar, revisar la causa raíz y exportar el PDF (interfaz en inglés)](./docs/screenshots/demo.gif)
 
 ## Por qué existe
 
@@ -22,10 +26,10 @@ El modelo propone; el equipo valida. El documento separa el disparador inicial d
 
 1. Pega logs, arrastra un archivo `.log`, `.txt` o `.json`, o describe lo que pasó.
 2. Pulsa **Generar postmortem** o `Ctrl/⌘ + Enter`.
-3. El servidor filtra ruido, busca un análisis similar previo de tu navegador y, si no lo hay, consulta al modelo.
+3. El servidor enmascara los secretos habituales, revisa localmente si hay señales de incidente, busca un análisis similar previo de tu navegador y, si no lo hay, consulta al modelo. Después, la respuesta se compara con tu log (ver [Cómo usa la IA](#cómo-usa-la-ia)).
 4. Revisa el resultado: la cabecera muestra la severidad y la causa raíz; debajo van resumen, timeline, causa raíz (con la conclusión primero y la evidencia línea a línea), impacto y tareas. Lecciones, monitoreo y acciones tomadas vienen plegadas. En móvil, un selector salta entre secciones.
 5. Es un borrador del modelo: verifica cada punto contra los logs, marca las tareas y pulsa **Marcar como revisado**. Esas marcas se guardan solo en tu navegador.
-6. Exporta a PDF o Markdown, o copia el JSON a tu herramienta de tickets.
+6. Exporta a PDF o Markdown, que muestran cuándo se creó el postmortem en tu zona horaria, o copia el JSON a tu herramienta de tickets.
 7. Vuelve a él desde **Historial**, que solo muestra lo que generaste en este navegador e indica cuáles faltan por revisar.
 
 ![Página principal](docs/screenshots/homepage.jpg)
@@ -67,17 +71,35 @@ npm install
 npm run dev                     # http://localhost:5173
 ```
 
-Usa **Cargar ejemplo** para probar con un incidente de pagos ficticio, o **Abrir archivo** con los de [examples/logs](examples/logs) (cuatro incidentes ficticios, de P1 a una caída total P0, con su causa raíz esperada).
+Usa **Cargar ejemplo** para probar con un incidente de pagos ficticio, o **Abrir archivo** con los de [examples/logs](examples/logs) (cinco incidentes ficticios, de P2 a una caída total P0, con su causa raíz esperada).
+
+### Modo demo (sin clave de API)
+
+Con `DEMO_MODE=true` en `backend/.env` puedes publicar una demo sin clave de API. La página ofrece entonces los incidentes de ejemplo. Al analizar uno se devuelve un postmortem ya generado (en español o en inglés): no se llama a ningún modelo ni se procesan logs de visitantes, y cualquier otro log recibe un aviso que remite a este repositorio. El historial, el dashboard y la exportación a PDF o Markdown funcionan igual.
+
+Los postmortems guardados están en [backend/demo](backend/demo); `scripts/generate_demo.py` los regenera con una clave real.
 
 ## Cómo usa la IA
 
 - **Groq con GPT-OSS 120B** (`openai/gpt-oss-120b`) es el proveedor principal: rápido, con JSON fiable y razonamiento en esfuerzo bajo. Se cambia con `GROQ_MODEL`.
-- **Plan gratuito de Groq.** El límite es de 8.000 tokens por minuto (`GROQ_TPM_LIMIT`): el servidor recorta la entrada para caber, cae a `openai/gpt-oss-20b` (`GROQ_FALLBACK_MODEL`) si el principal se satura y, si aun así hay límite, responde 429 con el tiempo de espera y la interfaz reintenta sola.
+- **Plan gratuito de Groq.** El límite es de 8.000 tokens por minuto (`GROQ_TPM_LIMIT`): los logs largos se reducen para caber (ver abajo), el servidor cae a `openai/gpt-oss-20b` (`GROQ_FALLBACK_MODEL`) si el principal se satura y, si aun así hay límite, responde 429 con el tiempo de espera y la interfaz reintenta sola.
 - **Anthropic Claude** entra como respaldo si Groq falla o no está configurado.
-- Antes de llamar al modelo, un **filtro local** quita líneas `INFO`/`DEBUG`, hashes, UUIDs y direcciones de memoria. Si no queda señal de incidente, responde sin gastar una llamada.
+- Antes de llamar al modelo, un **filtro local** aparta líneas `INFO`/`DEBUG`, hashes, UUIDs y direcciones de memoria para decidir si hay señales de incidente. Si no las hay, responde sin gastar una llamada. El texto filtrado solo se usa para esa decisión y para la caché: el modelo recibe el log con los secretos enmascarados pero con el ruido incluido, reducido si es demasiado largo (ver abajo).
 - Una **caché por similitud** reutiliza un análisis previo cuando los logs son casi iguales, solo dentro del mismo navegador.
+- Una **comprobación contra el log** se hace después de la respuesta del modelo. Las líneas de evidencia, las citas de la causa raíz, las horas del timeline y las versiones u horas de las acciones tomadas tienen que aparecer en el log; si no, se quitan y la página indica qué se quitó. Las cifras de impacto que no están en el log se señalan en la página.
 
 La respuesta del modelo debe ser JSON con un esquema fijo. Si no lo es, el análisis falla con un error visible; la interfaz nunca rellena huecos con contenido inventado.
+
+### Logs largos y el plan gratuito de Groq
+
+Con la clave gratuita de Groq, cada análisis solo tiene sitio para **unos 2.700 caracteres de log (entre 20 y 35 líneas de un log típico)**: el resto de los 8.000 tokens por minuto se va en las instrucciones y en la respuesta. Los logs más largos no se cortan a ciegas. Las líneas repetidas se agrupan y primero se conservan las que tienen `WARN`/`ERROR` o cambios (deploy, config, terraform…). En la página del resultado aparece **"El modelo no vio el log entero"**, junto con si llegaron todas las líneas con `WARN`/`ERROR`.
+
+Si sueles pegar logs más largos, usa un proveedor con más límite:
+
+- **Plan de pago de Groq:** pon en `GROQ_TPM_LIMIT` los tokens por minuto de tu plan, o `0` si no tiene límite por minuto.
+- **Anthropic Claude:** pon `ANTHROPIC_API_KEY` y deja `GROQ_API_KEY` vacía, para que Claude sea el proveedor principal.
+
+En los dos casos el modelo recibe hasta 12.000 caracteres de log. Los más largos se reducen de la misma forma.
 
 ## Arquitectura
 
@@ -97,7 +119,8 @@ Flujo, límites de confianza y decisiones en [docs/ARQUITECTURA.md](docs/ARQUITE
 - **Historial privado por navegador.** Cada navegador tiene un identificador anónimo; el servidor guarda solo su hash. Nadie ve ni borra los postmortems de otra persona, y la caché no mezcla resultados entre navegadores.
 - **Enlaces compartibles.** Quien tenga el enlace de un postmortem puede abrirlo, como en un documento compartido.
 - **La revisión es local.** Las tareas marcadas y el estado "revisado" viven en el `localStorage` de cada navegador (solo identificadores y marcas, nunca el contenido). No se comparten con quien abra el enlace ni aparecen en las exportaciones.
-- **Tus logs salen hacia Groq o Anthropic** para generar el análisis. Quita contraseñas, tokens y datos personales antes de pegar.
+- **El servidor enmascara los secretos habituales** (contraseñas, claves de API, tokens, cabeceras de autorización, cookies, claves privadas y credenciales en URLs) antes de llamar al modelo, de la caché y de la base. Es de mejor esfuerzo y no cubre datos personales.
+- **Tus logs salen hacia Groq o Anthropic** para generar el análisis. Quita igualmente secretos y datos personales antes de pegar.
 - Las claves de API viven solo en `backend/.env`, que Git ignora.
 - CSP estricta, sin cookies, límite de peticiones por IP y fuentes servidas desde el propio dominio.
 
@@ -113,7 +136,8 @@ Flujo, límites de confianza y decisiones en [docs/ARQUITECTURA.md](docs/ARQUITE
 | POST | `/api/export/pdf` | Exporta a PDF |
 | GET | `/api/dashboard` | Resumen del navegador (`X-Client-Id`): totales, severidades y tipos de error |
 | GET | `/api/stats` | Contador global de postmortems generados, sin contenido |
-| GET | `/api/health` | Estado del servicio |
+| GET | `/api/health` | Estado del servicio (incluye `demo`) |
+| GET | `/api/demo` | Si el modo demo está activo y sus incidentes de ejemplo |
 
 ## Verificación
 
@@ -131,7 +155,16 @@ Las contribuciones son bienvenidas, en español o en inglés. Empieza por [CONTR
 
 ## Despliegue
 
-El proyecto se desarrolló para la Hackathon CubePath 2026 de [midudev](https://github.com/midudev) × CubePath y estuvo desplegado en un VPS con Docker, Nginx y PostgreSQL. Hoy vive solo en este repositorio; `deploy/setup.sh` documenta cómo levantarlo en un VPS propio.
+El proyecto se desarrolló para la Hackathon CubePath 2026 de [midudev](https://github.com/midudev) × CubePath y estuvo desplegado en un VPS con Docker, Nginx y PostgreSQL. `deploy/setup.sh` documenta cómo levantarlo en un VPS propio.
+
+**Demo pública en Render (gratis).** [render.yaml](render.yaml) despliega la imagen Docker en [modo demo](#modo-demo-sin-clave-de-api), sin claves de API: en [dashboard.render.com](https://dashboard.render.com) elige **New → Blueprint** y selecciona este repositorio. El plan gratuito se duerme tras 15 minutos sin visitas (la siguiente tarda alrededor de un minuto) y el historial se reinicia en cada despliegue, porque SQLite vive en el disco de la instancia.
+
+Para levantar la misma imagen en local:
+
+```bash
+docker build -t postmortem-ai .
+docker run -p 8080:5000 -e DEMO_MODE=true postmortem-ai    # http://localhost:8080
+```
 
 ```
 Internet → Nginx (TLS) → Docker

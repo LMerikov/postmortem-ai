@@ -44,6 +44,7 @@ backend/venv/bin/python scripts/e2e.py         # terminal 2, from the repository
 | `backend/routes/` | API endpoints |
 | `backend/services/` | Log filter, cache, model providers, exports |
 | `backend/models/` | Persistence |
+| `backend/demo/` | Stored postmortems for demo mode (`DEMO_MODE=true`); regenerate with `scripts/generate_demo.py` |
 | `backend/tests/` | Backend tests |
 | `docs/ARQUITECTURA.md` | Architecture and trust boundaries (Spanish) |
 
@@ -57,6 +58,20 @@ Many code comments are in Spanish. New comments can be in either language.
 - If you edit `backend/requirements.txt` or `requirements-dev.txt`, regenerate `requirements-dev.lock` (the command is at the top of `requirements-dev.txt`).
 - Never commit API keys, `.env` files or real logs. Example logs must be fictional.
 - Do not make the UI fill in content the model did not return.
+
+## How pull requests are reviewed
+
+Written by hand or with an AI assistant, a pull request is reviewed the same way. What matters is that you read the change, understand it and have tested it.
+
+- **Logic.** Reviewers read the whole diff and try edge cases, not just the description.
+- **Tests.** The suite runs on a separate copy. New tests should fail without the change and pass with it.
+- **Security.** Anything that touches dependencies, CI workflows, install scripts or secrets gets a closer look.
+- **Scope.** The change does what the title says and nothing else.
+- **Your description.** Say how you tested it and what you could not test. A short, honest note is enough, and mentioning that you used an AI assistant is welcome.
+
+CI for first-time contributors starts once a maintainer approves it. That is normal and nothing to worry about. Reviews are not always quick, and that's fine.
+
+*En español: se revisan igual los PR hechos a mano o con IA. Lo que importa es que hayas leído el cambio, lo entiendas y lo hayas probado.*
 
 ## Security issues
 

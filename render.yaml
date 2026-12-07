@@ -1,0 +1,22 @@
+# Public demo on Render's free plan: Docker image from this repo, demo mode on,
+# no API keys. New Blueprint on https://dashboard.render.com and pick this repo.
+# Free web services sleep after 15 minutes without traffic and take about a minute
+# to wake up. The SQLite file lives on the instance's disk, so history resets on
+# each deploy or restart.
+services:
+  - type: web
+    name: postmortem-ai-demo
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: DEMO_MODE
+        value: "true"
+      - key: FLASK_ENV
+        value: production
+      - key: WEB_CONCURRENCY
+        value: "1"
+      - key: SECRET_KEY
+        generateValue: true

@@ -8,6 +8,8 @@ import { ImpactCard } from './ImpactCard'
 import { ActionItems } from './ActionItems'
 import { ExportButtons } from './ExportButtons'
 import { ReviewNote, ReviewClose } from './ReviewBar'
+import { VerificationNotice } from './VerificationNotice'
+import { InputReductionNotice } from './InputReductionNotice'
 import { SignalPlot } from '../Catalog/SignalPlot'
 import { ColorStrip } from '../Catalog/ColorStrip'
 import { incidentCode, timelinePlot, elapsedLabel, clockSeconds, parseRootCause, evidenceLines } from '../../lib/incident'
@@ -142,7 +144,7 @@ function RootCause({ text }) {
 
 RootCause.propTypes = { text: PropTypes.string.isRequired }
 
-export function PostmortemView({ postmortem = null, showExport = true, idPrefix = '', id = '' }) {
+export function PostmortemView({ postmortem = null, showExport = true, idPrefix = '', id = '', createdAt }) {
   const { t } = useTranslation()
   const [openIds, setOpenIds] = useState(() => new Set())
   const hasPm = Boolean(postmortem)
@@ -228,7 +230,7 @@ export function PostmortemView({ postmortem = null, showExport = true, idPrefix 
                 </div>
               )}
             </div>
-            {showExport && <ExportButtons postmortem={postmortem} severity={sev} />}
+            {showExport && <ExportButtons postmortem={postmortem} postmortemId={id} createdAt={createdAt} severity={sev} />}
           </div>
         </div>
         <figure className="hidden min-w-0 space-y-2 lg:block">
@@ -247,6 +249,8 @@ export function PostmortemView({ postmortem = null, showExport = true, idPrefix 
       </header>
 
       <ReviewNote incidentId={id} />
+      <VerificationNotice verification={postmortem._verification} />
+      <InputReductionNotice reduction={postmortem._input_reduction} />
 
       <label className="flex items-center gap-3 border-y border-border py-3 lg:hidden">
         <span className="caps shrink-0 text-muted">{t('result.jumpTo')}</span>
@@ -307,7 +311,7 @@ export function PostmortemView({ postmortem = null, showExport = true, idPrefix 
 
       <div className="space-y-6 border-t border-line/50 pt-6">
         <ReviewClose incidentId={id} />
-        {showExport && <ExportButtons postmortem={postmortem} severity={sev} alwaysOpen />}
+        {showExport && <ExportButtons postmortem={postmortem} postmortemId={id} createdAt={createdAt} severity={sev} alwaysOpen />}
       </div>
     </article>
   )
@@ -325,8 +329,11 @@ PostmortemView.propTypes = {
     action_items: PropTypes.array,
     lessons_learned: PropTypes.arrayOf(PropTypes.string),
     monitoring_recommendations: PropTypes.arrayOf(PropTypes.string),
+    _verification: PropTypes.object,
+    _input_reduction: PropTypes.object,
   }),
   showExport: PropTypes.bool,
+  createdAt: PropTypes.string,
   idPrefix: PropTypes.string,
   id: PropTypes.string,
 }

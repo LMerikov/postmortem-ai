@@ -1,0 +1,59 @@
+name: Bug report / Reportar un error
+description: Something does not work as expected. / Algo no funciona como debería.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. You can write in English or Spanish.
+        Gracias por avisar. Puedes escribir en español o en inglés.
+
+        **Never paste real logs, API keys or personal data.** Use a fictional log or remove sensitive lines first.
+        **No pegues logs reales, claves ni datos personales.** Usa un log ficticio o quita antes las líneas sensibles.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened? / ¿Qué pasó?
+      description: What you did, what you expected and what you got. / Qué hiciste, qué esperabas y qué obtuviste.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / Pasos para reproducirlo
+      placeholder: |
+        1. Open http://localhost:5173
+        2. Paste the log below / Pega el log de abajo
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Fictional log that triggers it / Log ficticio que lo provoca
+      description: Optional. / Opcional.
+      render: text
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area / Área
+      options:
+        - Analysis / Análisis
+        - Result page / Página de resultado
+        - PDF export / Exportación PDF
+        - Markdown export / Exportación Markdown
+        - History or dashboard / Historial o dashboard
+        - Setup or deployment / Instalación o despliegue
+        - Other / Otra
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Commit or version / Commit o versión
+      description: "Output of `git rev-parse --short HEAD`, if you run it locally. / Salida de `git rev-parse --short HEAD`, si lo ejecutas en local."
+  - type: input
+    id: env
+    attributes:
+      label: Environment / Entorno
+      placeholder: macOS 15, Python 3.12, Node 20, Chrome 131

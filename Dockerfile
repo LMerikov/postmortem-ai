@@ -39,7 +39,7 @@ EXPOSE 5000
 
 # Health check — start-period largo para dar tiempo a gunicorn+postgres
 HEALTHCHECK --interval=10s --timeout=10s --start-period=90s --retries=5 \
-  CMD python -c "from urllib.request import urlopen; urlopen('http://localhost:5000/api/health').read()" || exit 1
+  CMD python -c "import os; from urllib.request import urlopen; urlopen('http://localhost:%s/api/health' % os.getenv('PORT', '5000')).read()" || exit 1
 
 # Start with gunicorn
 CMD ["gunicorn", "-c", "gunicorn.conf.py", "app:app"]

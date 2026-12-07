@@ -1,8 +1,8 @@
 import PropTypes from 'prop-types'
 import { useTranslation } from 'react-i18next'
 
-// The model answers "Unknown" in English whatever the UI language; treat it as missing.
-const MISSING = /^(unknown|desconocido|n\/?a|none|ninguno)$/i
+// Placeholders the model uses for missing data, in Spanish or English; treat them as missing.
+const MISSING = /^(unknown|desconocido|n\/?a|none|ninguno|no identificado|not identified)$/i
 const clean = (v) => (v == null || MISSING.test(String(v).trim()) ? '' : v)
 
 export function ImpactCard({ impact = {} }) {
