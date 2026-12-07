@@ -92,7 +92,7 @@ The model must answer with JSON matching a fixed schema. If it does not, the ana
 | Export | ReportLab (PDF) and Markdown |
 | Deployment | Docker, Nginx and PostgreSQL |
 
-Flow, trust boundaries and decisions are in [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md) (Spanish).
+Flow, trust boundaries and decisions are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Privacy and security
 
