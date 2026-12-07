@@ -84,6 +84,12 @@ def _as_object(item, text_field):
     return {text_field: text}
 
 
+def _object_list(items, text_field):
+    if not isinstance(items, list):
+        items = [items] if isinstance(items, (str, dict)) else []
+    return [obj for obj in (_as_object(i, text_field) for i in items) if obj is not None]
+
+
 def normalize_postmortem(postmortem):
     """Repara contenedores conocidos sin inventar contenido ni modificar la entrada."""
     if not isinstance(postmortem, dict):
@@ -99,10 +105,6 @@ def normalize_postmortem(postmortem):
         if field in result:
             result[field] = _object_field(field, result[field], text_fields)
     for field, text_field in _TEXT_FIELD.items():
-        if field not in result:
-            continue
-        items = result[field]
-        if not isinstance(items, list):
-            items = [items] if isinstance(items, (str, dict)) else []
-        result[field] = [obj for obj in (_as_object(i, text_field) for i in items) if obj is not None]
+        if field in result:
+            result[field] = _object_list(result[field], text_field)
     return result
