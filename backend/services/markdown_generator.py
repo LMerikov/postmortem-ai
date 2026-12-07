@@ -1,9 +1,8 @@
-from datetime import datetime, timezone
-
-from services.postmortem_shape import normalize_postmortem
 from services.export_labels import (
     REPO_URL, event_type_name, labels_for, localize_fixed_phrases, owner_name, priority_name, severity_name, value_or_no_data,
 )
+from services.export_time import format_created_at
+from services.postmortem_shape import normalize_postmortem
 
 
 # Los mismos colores que la app y el PDF: rojo, amarillo, azul, blanco y gris.
@@ -13,7 +12,9 @@ PRIORITY_ICONS = {"HIGH": "🔴", "MEDIUM": "🟡", "LOW": "⚫"}
 TIMELINE_ICONS = {"alert": "🚨", "action": "⚡", "escalation": "📣", "resolution": "✅", "detection": "🔍"}
 
 
-def generate_markdown(postmortem: dict) -> str:
+def generate_markdown(
+    postmortem: dict, created_at: str | None = None, timezone_name: str = "UTC", utc_offset=None,
+) -> str:
     """Markdown del postmortem, con los títulos en su idioma ("language", español por defecto)."""
     postmortem = localize_fixed_phrases(normalize_postmortem(postmortem))
     t = labels_for(postmortem)
@@ -24,7 +25,7 @@ def generate_markdown(postmortem: dict) -> str:
         f"# 🔥 Postmortem: {postmortem.get('title') or t['untitled']}",
         "",
         f"**{t['severity_label']}:** {severity_label}  ",
-        f"**{t['generated']}:** {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}  ",
+        f"**{t['generated']}:** {format_created_at(created_at, timezone_name, utc_offset)}  ",
         f"**{t['source']}:** Postmortem.ai",
         "",
         "---",
