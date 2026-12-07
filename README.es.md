@@ -26,10 +26,10 @@ El modelo propone; el equipo valida. El documento separa el disparador inicial d
 
 1. Pega logs, arrastra un archivo `.log`, `.txt` o `.json`, o describe lo que pasó.
 2. Pulsa **Generar postmortem** o `Ctrl/⌘ + Enter`.
-3. El servidor enmascara los secretos habituales, revisa localmente si hay señales de incidente, busca un análisis similar previo de tu navegador y, si no lo hay, consulta al modelo.
+3. El servidor enmascara los secretos habituales, revisa localmente si hay señales de incidente, busca un análisis similar previo de tu navegador y, si no lo hay, consulta al modelo. Después, la respuesta se compara con tu log (ver [Cómo usa la IA](#cómo-usa-la-ia)).
 4. Revisa el resultado: la cabecera muestra la severidad y la causa raíz; debajo van resumen, timeline, causa raíz (con la conclusión primero y la evidencia línea a línea), impacto y tareas. Lecciones, monitoreo y acciones tomadas vienen plegadas. En móvil, un selector salta entre secciones.
 5. Es un borrador del modelo: verifica cada punto contra los logs, marca las tareas y pulsa **Marcar como revisado**. Esas marcas se guardan solo en tu navegador.
-6. Exporta a PDF o Markdown, o copia el JSON a tu herramienta de tickets.
+6. Exporta a PDF o Markdown, que muestran cuándo se creó el postmortem en tu zona horaria, o copia el JSON a tu herramienta de tickets.
 7. Vuelve a él desde **Historial**, que solo muestra lo que generaste en este navegador e indica cuáles faltan por revisar.
 
 ![Página principal](docs/screenshots/homepage.jpg)
@@ -71,7 +71,7 @@ npm install
 npm run dev                     # http://localhost:5173
 ```
 
-Usa **Cargar ejemplo** para probar con un incidente de pagos ficticio, o **Abrir archivo** con los de [examples/logs](examples/logs) (cuatro incidentes ficticios, de P1 a una caída total P0, con su causa raíz esperada).
+Usa **Cargar ejemplo** para probar con un incidente de pagos ficticio, o **Abrir archivo** con los de [examples/logs](examples/logs) (cinco incidentes ficticios, de P2 a una caída total P0, con su causa raíz esperada).
 
 ### Modo demo (sin clave de API)
 
@@ -86,6 +86,7 @@ Los postmortems guardados están en [backend/demo](backend/demo); `scripts/gener
 - **Anthropic Claude** entra como respaldo si Groq falla o no está configurado.
 - Antes de llamar al modelo, un **filtro local** aparta líneas `INFO`/`DEBUG`, hashes, UUIDs y direcciones de memoria para decidir si hay señales de incidente. Si no las hay, responde sin gastar una llamada. El texto filtrado solo se usa para esa decisión y para la caché: el modelo recibe el log con los secretos enmascarados pero con el ruido incluido, reducido si es demasiado largo (ver abajo).
 - Una **caché por similitud** reutiliza un análisis previo cuando los logs son casi iguales, solo dentro del mismo navegador.
+- Una **comprobación contra el log** se hace después de la respuesta del modelo. Las líneas de evidencia, las citas de la causa raíz, las horas del timeline y las versiones u horas de las acciones tomadas tienen que aparecer en el log; si no, se quitan y la página indica qué se quitó. Las cifras de impacto que no están en el log se señalan en la página.
 
 La respuesta del modelo debe ser JSON con un esquema fijo. Si no lo es, el análisis falla con un error visible; la interfaz nunca rellena huecos con contenido inventado.
 
