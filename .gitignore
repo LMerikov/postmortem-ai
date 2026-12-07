@@ -12,6 +12,7 @@ venv/
 node_modules/
 dist/
 .vite/
+frontend/test-results/
 
 # IDE
 .vscode/

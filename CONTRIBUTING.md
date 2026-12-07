@@ -29,6 +29,24 @@ cd frontend && npm run check
 cd backend && python -m pytest tests
 ```
 
+For browser export checks, install the backend development dependencies and
+Poppler's `pdftotext` (`brew install poppler` on macOS or
+`sudo apt-get install poppler-utils` on Ubuntu), then:
+
+```bash
+cd frontend
+npm ci --ignore-scripts
+npx playwright install chromium
+npm run build
+npm run test:browser
+```
+
+Set `E2E_PYTHON` to your backend virtual environment's Python executable if it
+is not on PATH. The suite starts the real backend on `127.0.0.1:5064` with
+fictional saved incidents in a temporary SQLite database. It needs no running
+server, API key, or real incident data. A separate CI job installs Chromium
+and checks both exported formats across six emulated time zones.
+
 If you changed the analysis pipeline, also run the end-to-end script with a real key:
 
 ```bash
