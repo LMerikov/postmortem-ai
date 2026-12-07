@@ -47,7 +47,7 @@ _VERSION_TOKEN = re.compile(r"(?<![\w.])v?+\d++(?:\.\d++){1,3}+(?!\w)(?!\.\d)")
 # frente a "2026-01-01 10:05:00" en el log.
 # Cifras: enteros, decimales y miles con separador ("4,812", "4.812", "99.7").
 _NUMBER = re.compile(r"\d++(?:[.,]\d++)*+")
-_THOUSANDS = re.compile(r"\d{1,3}(?:([.,])\d{3})(?:\1\d{3})*")
+_THOUSANDS = re.compile(r"\d{1,3}([.,])\d{3}(?:\1\d{3})*")
 _IMPACT_FIELDS = ("users_affected", "revenue_impact")
 _TIMESTAMP = re.compile(
     r"\d{4}-\d{2}-\d{2}(?:[t ]\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?(?:z|[+-]\d{2}:?\d{2})?)?"
