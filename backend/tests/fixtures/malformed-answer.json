@@ -1,0 +1,16 @@
+{
+  "language": "en",
+  "title": "Malformed saved incident",
+  "summary": "A fictional incident used to verify malformed model answers.",
+  "severity": ["P1"],
+  "timeline": ["Service recovered"],
+  "action_items": ["Review connection limits"],
+  "impact": "{\"users_affected\": 12, \"duration\": \"5 minutes\", \"services_affected\": \"orders-api\", \"revenue_impact\": {\"unexpected\": true}}",
+  "technical_fix": ["unusable object shape"],
+  "sre_metrics": null,
+  "design_issues": "Missing connection limit",
+  "evidence_lines": ["ERROR pool exhausted", null, 7, {"unexpected": true}],
+  "lessons_learned": "[\"Check pool limits\", \"Exercise recovery\"]",
+  "monitoring_recommendations": {"unexpected": true},
+  "actions_taken": ["Restarted orders-api", false, ["nested"]]
+}
