@@ -370,7 +370,9 @@ def _add_sre_metrics_section(story, sre_metrics, heading_style, cell_style, cell
         story.append(Spacer(1, 8))
 
 
-def generate_pdf(postmortem: dict, created_at: str | None = None, timezone_name: str = "UTC") -> bytes:
+def generate_pdf(
+    postmortem: dict, created_at: str | None = None, timezone_name: str = "UTC", utc_offset=None,
+) -> bytes:
     buffer = BytesIO()
     doc = SimpleDocTemplate(
         buffer,
@@ -432,7 +434,7 @@ def generate_pdf(postmortem: dict, created_at: str | None = None, timezone_name:
 
     story.append(Paragraph(html.escape(postmortem.get("title") or t["untitled"]), title_style))
     story.append(Paragraph(
-        f"{t['generated']} {format_created_at(created_at, timezone_name)}",
+        f"{t['generated']} {format_created_at(created_at, timezone_name, utc_offset)}",
         small_style))
     story.append(HRFlowable(width="100%", thickness=1.5, color=rule_color, spaceAfter=10))
 

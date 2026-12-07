@@ -12,7 +12,7 @@ TIMELINE_ICONS = {"alert": "🚨", "action": "⚡", "escalation": "📣", "resol
 
 
 def generate_markdown(
-    postmortem: dict, created_at: str | None = None, timezone_name: str = "UTC",
+    postmortem: dict, created_at: str | None = None, timezone_name: str = "UTC", utc_offset=None,
 ) -> str:
     """Markdown del postmortem, con los títulos en su idioma ("language", español por defecto)."""
     postmortem = localize_fixed_phrases(postmortem)
@@ -24,7 +24,7 @@ def generate_markdown(
         f"# 🔥 Postmortem: {postmortem.get('title') or t['untitled']}",
         "",
         f"**{t['severity_label']}:** {severity_label}  ",
-        f"**{t['generated']}:** {format_created_at(created_at, timezone_name)}  ",
+        f"**{t['generated']}:** {format_created_at(created_at, timezone_name, utc_offset)}  ",
         f"**{t['source']}:** Postmortem.ai",
         "",
         "---",

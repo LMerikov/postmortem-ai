@@ -332,3 +332,153 @@ def test_markdown_icons_follow_the_app_palette():
     md = generate_markdown({**POSTMORTEM, "severity": "P1", "language": "en"})
     assert "**Severity:** 🟡 P1 - High" in md
     assert "[🔴 HIGH]" in md
+
+
+# --- Hora de creación: desfase del navegador primero, luego nombre de zona, luego UTC ---
+
+CREATED = "2026-07-04T01:30:00Z"
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "expected"),
+    [
+        ({"utc_offset": -240}, "2026-07-03 21:30 (UTC-04:00)"),
+        ({"utc_offset": 345}, "2026-07-04 07:15 (UTC+05:45)"),
+        ({"utc_offset": 840}, "2026-07-04 15:30 (UTC+14:00)"),
+        ({"utc_offset": -720}, "2026-07-03 13:30 (UTC-12:00)"),
+        ({"utc_offset": 0, "timezone_name": "Asia/Tokyo"}, "2026-07-04 01:30 (UTC+00:00)"),
+        # El desfase manda sobre el nombre de zona.
+        ({"utc_offset": -180, "timezone_name": "America/Toronto"}, "2026-07-03 22:30 (UTC-03:00)"),
+    ],
+)
+def test_browser_offset_comes_first(kwargs, expected):
+    from services.export_time import format_created_at
+
+    assert format_created_at(CREATED, **kwargs) == expected
+
+
+@pytest.mark.parametrize("bad_offset", [841, -841, 99999, True, False, "-240", -240.5, None, [], {}])
+def test_invalid_offsets_fall_back_to_the_zone_name(bad_offset):
+    from services.export_time import format_created_at
+
+    assert format_created_at(CREATED, "America/Toronto", bad_offset) == "2026-07-03 21:30 (UTC-04:00)"
+
+
+@pytest.mark.parametrize("bad_zone", ["Invalid/Zone", "", None, 123, "x" * 65, "../../etc/passwd", "America/"])
+def test_invalid_offset_and_zone_fall_back_to_utc(bad_zone):
+    from services.export_time import format_created_at
+
+    assert format_created_at(CREATED, bad_zone, "nope") == "2026-07-04 01:30 UTC"
+
+
+@pytest.mark.parametrize(
+    ("created_at", "expected"),
+    [
+        ("2026-07-04T01:30:00", "2026-07-03 21:30 (UTC-04:00)"),  # sin zona: se toma como UTC
+        ("2026-07-04T03:30:00+02:00", "2026-07-03 21:30 (UTC-04:00)"),
+    ],
+)
+def test_stored_times_are_read_as_utc_instants(created_at, expected):
+    from services.export_time import format_created_at
+
+    assert format_created_at(created_at, utc_offset=-240) == expected
+
+
+@pytest.mark.parametrize(
+    ("zone", "offset", "expected"),
+    [
+        # Zonas que tzdata 2024.2 no conocía o calculaba mal; el navegador manda el desfase real.
+        ("America/Coyhaique", -180, "2026-12-06 09:00 (UTC-03:00)"),
+        ("America/Asuncion", -180, "2026-12-06 09:00 (UTC-03:00)"),
+        ("America/Santiago", -180, "2026-12-06 09:00 (UTC-03:00)"),
+        ("Asia/Kolkata", 330, "2026-12-06 17:30 (UTC+05:30)"),
+        ("Australia/Lord_Howe", 660, "2026-12-06 23:00 (UTC+11:00)"),
+    ],
+)
+def test_offset_and_zone_name_agree_with_current_tzdata(zone, offset, expected):
+    from services.export_time import format_created_at
+
+    created = "2026-12-06T12:00:00Z"
+    assert format_created_at(created, zone, offset) == expected
+    assert format_created_at(created, zone) == expected
+
+
+def _spy_on_time(monkeypatch, module):
+    calls = []
+    real = module.format_created_at
+
+    def spy(*args):
+        calls.append(args)
+        return real(*args)
+
+    monkeypatch.setattr(module, "format_created_at", spy)
+    return calls
+
+
+def test_markdown_export_uses_browser_offset(sqlite_export_routes, monkeypatch):
+    _, export, _ = sqlite_export_routes
+    monkeypatch.setattr(export, "get_postmortem_by_id", {"stored-id": {"created_at": CREATED}}.get)
+    app = Flask(__name__)
+    app.register_blueprint(export.export_bp)
+
+    response = app.test_client().post("/api/export/markdown", json={
+        "postmortem": POSTMORTEM,
+        "postmortem_id": "stored-id",
+        "timezone": "America/Coyhaique",
+        "utc_offset": -180,
+    })
+
+    assert response.status_code == 200
+    assert "**Generado:** 2026-07-03 22:30 (UTC-03:00)  " in response.get_data(as_text=True)
+
+
+def test_pdf_export_uses_stored_time_and_browser_offset(sqlite_export_routes, monkeypatch):
+    from services import pdf_generator
+
+    _, export, _ = sqlite_export_routes
+    monkeypatch.setattr(export, "get_postmortem_by_id", {"stored-id": {"created_at": CREATED}}.get)
+    calls = _spy_on_time(monkeypatch, pdf_generator)
+    app = Flask(__name__)
+    app.register_blueprint(export.export_bp)
+
+    response = app.test_client().post("/api/export/pdf", json={
+        "postmortem": POSTMORTEM,
+        "postmortem_id": "stored-id",
+        "timezone": "Asia/Kolkata",
+        "utc_offset": 330,
+    })
+
+    assert response.status_code == 200
+    assert response.mimetype == "application/pdf"
+    assert calls == [(CREATED, "Asia/Kolkata", 330)]
+
+
+def test_pdf_and_markdown_show_the_same_time(sqlite_export_routes, monkeypatch):
+    from services import markdown_generator, pdf_generator
+
+    _, export, _ = sqlite_export_routes
+    monkeypatch.setattr(export, "get_postmortem_by_id", {"stored-id": {"created_at": CREATED}}.get)
+    pdf_calls = _spy_on_time(monkeypatch, pdf_generator)
+    md_calls = _spy_on_time(monkeypatch, markdown_generator)
+    app = Flask(__name__)
+    app.register_blueprint(export.export_bp)
+    client = app.test_client()
+    body = {"postmortem": POSTMORTEM, "postmortem_id": "stored-id", "timezone": "Europe/Madrid", "utc_offset": 120}
+
+    assert client.post("/api/export/pdf", json=body).status_code == 200
+    assert client.post("/api/export/markdown", json=body).status_code == 200
+    assert pdf_calls == md_calls == [(CREATED, "Europe/Madrid", 120)]
+
+
+@pytest.mark.parametrize("bad_id", [123, ["stored-id"], {"id": "stored-id"}, None])
+def test_non_string_ids_are_not_looked_up(sqlite_export_routes, monkeypatch, bad_id):
+    _, export, _ = sqlite_export_routes
+    looked_up = []
+    monkeypatch.setattr(export, "get_postmortem_by_id", lambda pid: looked_up.append(pid))
+    app = Flask(__name__)
+    app.register_blueprint(export.export_bp)
+
+    response = app.test_client().post("/api/export/markdown", json={"postmortem": POSTMORTEM, "postmortem_id": bad_id})
+
+    assert response.status_code == 200
+    assert looked_up == []
