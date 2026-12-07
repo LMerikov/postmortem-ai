@@ -114,7 +114,7 @@ In both cases the model receives up to 12,000 characters of log. Longer logs are
 | Export | ReportLab (PDF) and Markdown |
 | Deployment | Docker, Nginx and PostgreSQL |
 
-Flow, trust boundaries and decisions are in [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md) (Spanish).
+Flow, trust boundaries and decisions are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Privacy and security
 

@@ -1,5 +1,7 @@
 # Arquitectura
 
+*([English version](ARCHITECTURE.md))*
+
 Postmortem.ai convierte logs, stacktraces o una descripción libre en un postmortem estructurado. Este documento explica el flujo, qué datos salen del servidor y dónde están los límites de confianza.
 
 ## Flujo de un análisis
