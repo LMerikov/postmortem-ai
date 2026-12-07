@@ -36,7 +36,7 @@ Poppler's `pdftotext` (`brew install poppler` on macOS or
 ```bash
 cd frontend
 npm ci --ignore-scripts
-npx playwright install chromium
+node node_modules/playwright/cli.js install chromium
 npm run build
 npm run test:browser
 ```
