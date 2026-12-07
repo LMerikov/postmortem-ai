@@ -51,6 +51,21 @@ def _string_list(value):
     return [item for item in value if isinstance(item, str) and item.strip()]
 
 
+def _object_field(field, value, text_fields):
+    value = _decode_container(value, dict)
+    obj = dict(value) if isinstance(value, dict) else {}
+    for key in text_fields:
+        if key not in obj:
+            continue
+        item = obj[key]
+        if field == "impact" and key == "users_affected" and type(item) in (int, float):
+            continue
+        obj[key] = item if isinstance(item, str) else ""
+    if field == "impact" and "services_affected" in obj:
+        obj["services_affected"] = _string_list(obj["services_affected"])
+    return obj
+
+
 def _as_object(item, text_field):
     if isinstance(item, dict):
         return item
@@ -81,20 +96,8 @@ def normalize_postmortem(postmortem):
         if field in result:
             result[field] = _string_list(result[field])
     for field, text_fields in _OBJECT_TEXT.items():
-        if field not in result:
-            continue
-        value = _decode_container(result[field], dict)
-        obj = dict(value) if isinstance(value, dict) else {}
-        for key in text_fields:
-            if key not in obj:
-                continue
-            item = obj[key]
-            if field == "impact" and key == "users_affected" and type(item) in (int, float):
-                continue
-            obj[key] = item if isinstance(item, str) else ""
-        if field == "impact" and "services_affected" in obj:
-            obj["services_affected"] = _string_list(obj["services_affected"])
-        result[field] = obj
+        if field in result:
+            result[field] = _object_field(field, result[field], text_fields)
     for field, text_field in _TEXT_FIELD.items():
         if field not in result:
             continue
