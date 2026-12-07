@@ -16,6 +16,7 @@ from services.redaction import redact_secrets
 from services.verification import verify_postmortem
 from prompts.analyze import LANGUAGES
 from services.export_labels import localize_fixed_phrases
+from services.postmortem_shape import normalize_postmortem
 from services.demo import find_postmortem
 from config import Config
 
@@ -61,7 +62,7 @@ def _phase2_cache(cleaned_content, owner, language):
     """PHASE 2: Cache por similitud, aislada por propietario. Retorna (postmortem, id, normalized)."""
     normalized = normalize_for_cache(cleaned_content)
     try:
-        cached = find_in_cache(normalized, owner, threshold=0.70)
+        cached = normalize_postmortem(find_in_cache(normalized, owner, threshold=0.70))
         # Un análisis en otro idioma no sirve: se vuelve a pedir al modelo.
         if cached and cached.get("language", "es") == language:
             postmortem_id = save_postmortem(cached, source="cache", owner_hash=owner)

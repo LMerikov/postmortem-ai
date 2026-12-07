@@ -16,6 +16,7 @@ from reportlab.lib.enums import TA_LEFT, TA_CENTER
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 
+from services.postmortem_shape import normalize_postmortem
 from services.export_labels import (
     LABELS, REPO_URL, ROOT_CAUSE_KEYWORDS, event_type_name, is_missing, is_no_action,
     labels_for, localize_fixed_phrases, owner_name, priority_name, value_or_no_data,
@@ -421,7 +422,7 @@ def generate_pdf(postmortem: dict, created_at: str | None = None, timezone_name:
     sev_badge     = ParagraphStyle("SevBadge",parent=styles["Normal"], fontSize=9,  textColor=colors.white, fontName=FONTS["bold"], alignment=TA_CENTER)
     sev_word      = ParagraphStyle("SevWord", parent=styles["Normal"], fontSize=7.5, textColor=INK, fontName=FONTS["heading"], alignment=TA_CENTER)
 
-    postmortem = _pdf_safe(localize_fixed_phrases(postmortem))
+    postmortem = _pdf_safe(localize_fixed_phrases(normalize_postmortem(postmortem)))
     t = labels_for(postmortem)
     severity  = postmortem.get("severity", "P3")
     if severity not in SEVERITY_HEX:

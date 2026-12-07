@@ -7,6 +7,7 @@ import logging
 from config import Config
 from prompts.analyze import ANALYZE_USER_PROMPT, build_system_prompt
 from services.log_parser import DEFAULT_MAX_CHARS, preprocess
+from services.postmortem_shape import normalize_postmortem
 from services.providers.factory import ProviderFactory
 
 logger = logging.getLogger(__name__)
@@ -87,7 +88,7 @@ def analyze_logs(content: str, language: str = "es") -> dict:
             clean = re.sub(MARKDOWN_CODE_BLOCK_START, "", clean)
             clean = re.sub(MARKDOWN_CODE_BLOCK_END, "", clean)
         raw = json.loads(clean)
-    return _with_reduction(raw, reduction)
+    return _with_reduction(normalize_postmortem(raw), reduction)
 
 
 def analyze_logs_stream(content: str, language: str = "es"):
@@ -138,7 +139,7 @@ def analyze_logs_stream(content: str, language: str = "es"):
         clean = re.sub(MARKDOWN_CODE_BLOCK_START, "", clean)
         clean = re.sub(MARKDOWN_CODE_BLOCK_END, "", clean)
     try:
-        postmortem = _with_reduction(json.loads(clean), reduction)
+        postmortem = _with_reduction(normalize_postmortem(json.loads(clean)), reduction)
         yield json.dumps({"status": "complete", "postmortem": postmortem})
     except json.JSONDecodeError as e:
         yield json.dumps({"status": "error", "message": f"JSON parse error: {str(e)}"})

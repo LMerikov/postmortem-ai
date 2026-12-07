@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 
+from services.postmortem_shape import normalize_postmortem
 from services.export_labels import (
     REPO_URL, event_type_name, labels_for, localize_fixed_phrases, owner_name, priority_name, severity_name, value_or_no_data,
 )
@@ -14,7 +15,7 @@ TIMELINE_ICONS = {"alert": "🚨", "action": "⚡", "escalation": "📣", "resol
 
 def generate_markdown(postmortem: dict) -> str:
     """Markdown del postmortem, con los títulos en su idioma ("language", español por defecto)."""
-    postmortem = localize_fixed_phrases(postmortem)
+    postmortem = localize_fixed_phrases(normalize_postmortem(postmortem))
     t = labels_for(postmortem)
     severity = postmortem.get("severity", "P3")
     severity_label = f"{SEVERITY_ICONS.get(severity, '')} {severity} - {severity_name(severity, t)}".strip()

@@ -1,5 +1,6 @@
 from flask import Blueprint, jsonify
 from services.owner import owner_hash_from_request
+from services.postmortem_shape import normalize_postmortem
 from models.postmortem import get_all_postmortems, get_postmortem_by_id, delete_postmortem, get_total_count, get_dashboard_stats
 
 history_bp = Blueprint("history", __name__)
@@ -25,7 +26,8 @@ def get_postmortem(postmortem_id):
     pm = get_postmortem_by_id(postmortem_id)
     if not pm:
         return jsonify({"error": "Not found"}), 404
-    return jsonify(pm)
+    # Registros guardados antes de normalizar al parsear pueden traer elementos como texto.
+    return jsonify({**pm, "data": normalize_postmortem(pm.get("data"))})
 
 
 @history_bp.route("/api/postmortems/<postmortem_id>", methods=["DELETE"])
