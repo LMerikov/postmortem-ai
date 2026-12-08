@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 from flask import Flask
@@ -24,6 +25,73 @@ MALFORMED = {
         '{"priority":"MEDIUM","description":"Circuit breaker en orders‑api","owner":"Plataforma"}',
     ],
 }
+
+WHOLE_MALFORMED = json.loads((Path(__file__).parent / "fixtures/malformed-answer.json").read_text())
+
+
+def test_whole_answer_is_normalized_without_changing_the_input():
+    original = json.loads(json.dumps(WHOLE_MALFORMED))
+    result = normalize_postmortem(original)
+    assert original == WHOLE_MALFORMED
+    assert result["severity"] == "P3"
+    assert result["impact"] == {
+        "users_affected": 12, "duration": "5 minutes",
+        "services_affected": ["orders-api"], "revenue_impact": "",
+    }
+    assert result["technical_fix"] == {}
+    assert result["sre_metrics"] == {}
+    assert result["design_issues"] == ["Missing connection limit"]
+    assert result["evidence_lines"] == ["ERROR pool exhausted"]
+    assert result["lessons_learned"] == ["Check pool limits", "Exercise recovery"]
+    assert result["monitoring_recommendations"] == []
+    assert result["actions_taken"] == ["Restarted orders-api"]
+    assert normalize_postmortem(result) == result
+
+
+@pytest.mark.parametrize("field", ["impact", "technical_fix", "sre_metrics"])
+@pytest.mark.parametrize("value", [None, 3, True, [], "not an object", '{"broken":'])
+def test_unusable_object_fields_become_empty_objects(field, value):
+    assert normalize_postmortem({field: value})[field] == {}
+
+
+@pytest.mark.parametrize("field", ["design_issues", "evidence_lines", "lessons_learned",
+                                   "monitoring_recommendations", "actions_taken"])
+def test_text_lists_keep_only_supplied_nonempty_strings(field):
+    assert normalize_postmortem({field: [" exact evidence ", "", "  ", None, {}, 2]})[field] == [" exact evidence "]
+    assert normalize_postmortem({field: "one supplied item"})[field] == ["one supplied item"]
+    assert normalize_postmortem({field: None})[field] == []
+
+
+@pytest.mark.parametrize("severity", ["P0", "P1", "P2", "P3", "P4"])
+def test_valid_severity_is_preserved(severity):
+    assert normalize_postmortem({"severity": severity})["severity"] == severity
+
+
+@pytest.mark.parametrize("severity", [None, [], {}, True, 1, "P5", "critical"])
+def test_invalid_severity_uses_the_existing_p3_fallback(severity):
+    assert normalize_postmortem({"severity": severity})["severity"] == "P3"
+
+
+def test_json_object_fields_and_nested_types_are_repaired():
+    result = normalize_postmortem({
+        "technical_fix": '{"immediate":"Restart service"}',
+        "sre_metrics": {"error_rates": ["invalid"], "latency_percentiles": "p95 < 100ms"},
+        "impact": {"users_affected": {"invalid": True}, "duration": [5],
+                   "services_affected": ["api", None, {}]},
+    })
+    assert result["technical_fix"] == {"immediate": "Restart service"}
+    assert result["sre_metrics"] == {"error_rates": "", "latency_percentiles": "p95 < 100ms"}
+    assert result["impact"] == {"users_affected": "", "duration": "", "services_affected": ["api"]}
+
+
+def test_both_exports_render_the_whole_malformed_answer():
+    assert generate_pdf(WHOLE_MALFORMED).startswith(b"%PDF")
+    markdown = generate_markdown(WHOLE_MALFORMED)
+    assert "Malformed saved incident" in markdown
+    assert "Restarted orders-api" in markdown
+    assert "Check pool limits" in markdown
+    assert "orders-api" in markdown
+    assert "unexpected" not in markdown
 
 
 def test_json_text_items_become_objects():
