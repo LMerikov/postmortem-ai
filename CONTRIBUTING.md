@@ -77,6 +77,14 @@ Many code comments are in Spanish. New comments can be in either language.
 - Never commit API keys, `.env` files or real logs. Example logs must be fictional.
 - Do not make the UI fill in content the model did not return.
 
+## Making a release
+
+Before publishing a GitHub release, bump the frontend package version to match the
+release tag without its leading `v`. From `frontend/`, run
+`npm version X.Y.Z --no-git-tag-version`, replacing `X.Y.Z` with the release version.
+Commit both `package.json` and `package-lock.json` so their root versions stay in
+sync, then run the frontend and backend checks listed above.
+
 ## How pull requests are reviewed
 
 Written by hand or with an AI assistant, a pull request is reviewed the same way. What matters is that you read the change, understand it and have tested it.
