@@ -10,6 +10,7 @@ import { ExportButtons } from './ExportButtons'
 import { ReviewNote, ReviewClose } from './ReviewBar'
 import { VerificationNotice } from './VerificationNotice'
 import { InputReductionNotice } from './InputReductionNotice'
+import { ModelFallbackNotice } from './ModelFallbackNotice'
 import { SignalPlot } from '../Catalog/SignalPlot'
 import { ColorStrip } from '../Catalog/ColorStrip'
 import { incidentCode, timelinePlot, elapsedLabel, clockSeconds, parseRootCause, evidenceLines } from '../../lib/incident'
@@ -251,6 +252,7 @@ export function PostmortemView({ postmortem = null, showExport = true, idPrefix 
       <ReviewNote incidentId={id} />
       <VerificationNotice verification={postmortem._verification} />
       <InputReductionNotice reduction={postmortem._input_reduction} />
+      <ModelFallbackNotice used={postmortem._model_fallback} />
 
       <label className="flex items-center gap-3 border-y border-border py-3 lg:hidden">
         <span className="caps shrink-0 text-muted">{t('result.jumpTo')}</span>
@@ -331,6 +333,7 @@ PostmortemView.propTypes = {
     monitoring_recommendations: PropTypes.arrayOf(PropTypes.string),
     _verification: PropTypes.object,
     _input_reduction: PropTypes.object,
+    _model_fallback: PropTypes.bool,
   }),
   showExport: PropTypes.bool,
   createdAt: PropTypes.string,

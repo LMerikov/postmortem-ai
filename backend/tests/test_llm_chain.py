@@ -30,8 +30,17 @@ def chain(monkeypatch, *providers):
 def test_falls_back_to_second_groq_model_when_first_is_rate_limited(monkeypatch):
     big, small = Fake("gpt-oss-120b", limited(40)), Fake("gpt-oss-20b", {"content": {"title": "ok"}, "error": None})
     chain(monkeypatch, big, small)
-    assert _call_llm("s", "u") == {"title": "ok"}
+    assert _call_llm("s", "u") == {"title": "ok", "_model_fallback": True}
     assert big.calls == small.calls == 1
+
+
+@pytest.mark.parametrize("first", [
+    {"content": {"title": "ok"}, "error": None},
+    {"content": None, "error": "bad json"},
+])
+def test_no_fallback_flag_unless_primary_hit_its_limit(monkeypatch, first):
+    chain(monkeypatch, Fake("a", first), Fake("b", {"content": {"title": "ok"}, "error": None}))
+    assert _call_llm("s", "u") == {"title": "ok"}
 
 
 def test_all_rate_limited_raises_with_shortest_wait(monkeypatch):
