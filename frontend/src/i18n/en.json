@@ -230,6 +230,10 @@
     "events": "Timeline events",
     "actions": "Actions"
   },
+  "fallback": {
+    "title": "The fallback model was used",
+    "body": "The primary model hit its limit, so the fallback model wrote this postmortem. Review it carefully."
+  },
   "reduction": {
     "title": "The model did not see the whole log",
     "body": "The log has {{original}} lines and does not fit the model's limit, so it received {{sent}} selected lines.",

@@ -230,6 +230,10 @@
     "events": "Eventos de la línea de tiempo",
     "actions": "Acciones"
   },
+  "fallback": {
+    "title": "Se usó el modelo de respaldo",
+    "body": "El modelo principal llegó a su límite, así que este postmortem lo escribió el modelo de respaldo. Revísalo con atención."
+  },
   "reduction": {
     "title": "El modelo no vio el log entero",
     "body": "El log tiene {{original}} líneas y no cabe en el límite del modelo, así que recibió {{sent}} líneas seleccionadas.",

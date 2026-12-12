@@ -29,22 +29,28 @@ def _call_llm(system: str, user: str, max_tokens: int = 4096) -> dict:
     Recorre la cadena de proveedores hasta que uno responda:
     Groq principal → Groq secundario → Anthropic.
     Si todos fallan por límite de uso, lanza RateLimitedError con la espera mínima.
+    Si el principal llegó a su límite y contestó otro, la respuesta lleva `_model_fallback`.
     """
     errors = []
     retry_afters = []
+    primary_limited = False
 
-    for provider in ProviderFactory.get_provider_chain():
+    for index, provider in enumerate(ProviderFactory.get_provider_chain()):
         result = provider.call(system=system, user=user, max_tokens=max_tokens)
 
         if result['error'] is None:
             logger.info(f"LLM call OK via {result.get('provider','?')} ({getattr(provider, 'model', '')}) | "
                         f"tokens: {result.get('tokens_input',0)} in / {result.get('tokens_output',0)} out")
-            return result['content']
+            content = result['content']
+            if primary_limited and isinstance(content, dict):
+                return {**content, "_model_fallback": True}
+            return content
 
         logger.warning(f"Provider {provider.name} error: {result['error']}")
         errors.append(result['error'])
         if result.get('rate_limited'):
             retry_afters.append(result.get('retry_after', 60))
+            primary_limited = primary_limited or index == 0
 
     if retry_afters and len(retry_afters) == len(errors):
         raise RateLimitedError(min(retry_afters))
