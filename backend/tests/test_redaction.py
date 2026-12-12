@@ -39,6 +39,45 @@ def test_masks_values_in_context(line):
     assert MASK in result
 
 
+@pytest.mark.parametrize("line", [
+    f"la clave es {FAKE} y fue rechazada",
+    f"the password is {FAKE}",
+    f"la contraseña es {FAKE}.",
+    f"La contrasena era: {FAKE}",
+    f"the password for the admin user was {FAKE}",
+    f"la clave de la base de datos es {FAKE}",
+    f"la clave secreta es {FAKE}",
+    f"contraseña: {FAKE}",
+    f"the API key is {FAKE}",
+    f"my token is '{FAKE}', please check",
+])
+def test_masks_secrets_written_in_a_sentence(line):
+    result = redact_secrets(line)
+    assert FAKE not in result and MASK in result
+    assert redact_secrets(result) == result
+
+
+def test_keeps_the_sentence_punctuation():
+    assert redact_secrets(f"La contraseña es {FAKE}.") == f"La contraseña es {MASK}."
+
+
+@pytest.mark.parametrize("line", [
+    "the password reset flow failed",
+    "the password is incorrect",
+    "the token is expired, retrying",
+    "the secret was not found in vault",
+    "la contraseña es incorrecta",
+    "la clave primaria está duplicada",
+    "la clave es la configuración del pool",
+    "el token era inválido",
+    "the api key is required.",
+    "la clave: revisar el balanceador",
+    "secretary is Ana2 today",
+])
+def test_leaves_ordinary_sentences_alone(line):
+    assert redact_secrets(line) == line
+
+
 @pytest.mark.parametrize("token", [
     "AKIA" + "ABCDEFGHIJKLMNOP",
     "ghp_" + LONG,
@@ -85,7 +124,8 @@ def test_is_idempotent():
     assert redact_secrets(once) == once
 
 
-@pytest.mark.parametrize("chunk", ["a", "password", "eyJ", "://a:", "token=", "bearer ", "-----BEGIN "])
+@pytest.mark.parametrize("chunk", ["a", "password", "eyJ", "://a:", "token=", "bearer ", "-----BEGIN ",
+                                   "password is ", "la clave de ", "clave de a ", "token   "])
 def test_large_hostile_input_stays_fast(chunk):
     start = time.perf_counter()
     redact_secrets(chunk * (100_000 // len(chunk)))

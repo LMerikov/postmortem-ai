@@ -59,6 +59,23 @@ _ASSIGNMENT = re.compile(
 
 _NOT_SECRETS = {"", "null", "none", "nil", "true", "false", "undefined"}
 
+# Secretos escritos en una frase, en inglés o español: "the password is xxx",
+# "la clave de admin es xxx", "contraseña: xxx". El grupo 1 se conserva.
+_FREE_TEXT = re.compile(
+    r"(\b(?:password|passwd|passcode|secret(?:[ _-]key)?|token|api[ _-]?key|access[ _-]key|"
+    r"contrase[ñn]a|clave(?:[ \t]{1,5}(?:secreta|de[ \t]{1,5}(?:acceso|api)))?)"
+    # a quién pertenece: "for the admin user", "de la base de datos"
+    r"(?:[ \t]{1,5}(?:for|of|de|del|para)(?:[ \t]{1,5}[\w.@-]{1,40}){1,4}?)?"
+    r"(?:[ \t]{1,5}(?:is|was|es|era)\b[ \t]{0,5}:?|[ \t]{0,5}[:=])"
+    r"[ \t]{0,5})"
+    r"(\"[^\"\r\n]{1,200}\"|'[^'\r\n]{1,200}'|`[^`\r\n]{1,200}`|[^\s,;\"'`<>(){}\[\]]{1,200})",
+    re.IGNORECASE,
+)
+
+# Sin comillas, solo se enmascara lo que no parece una palabra corriente: con cifras,
+# símbolos o mayúsculas en medio. Así "the password is incorrect" queda igual.
+_LOOKS_SECRET = re.compile(r"\d|[!@#$%^&*+=?~]|[a-z][A-Z]")
+
 
 def _mask_assignment(match: re.Match) -> str:
     prefix, value = match.group(1), match.group(2)
@@ -69,6 +86,19 @@ def _mask_assignment(match: re.Match) -> str:
     return f"{prefix}{quote}{MASK}{quote}"
 
 
+def _mask_free_text(match: re.Match) -> str:
+    prefix, value = match.group(1), match.group(2)
+    if value[0] in "\"'`":
+        inner = value[1:-1]
+        if inner.lower() in _NOT_SECRETS or MASK in inner:
+            return match.group(0)
+        return f"{prefix}{value[0]}{MASK}{value[0]}"
+    core = value.rstrip(".:?!")  # la puntuación de la frase no es parte del secreto
+    if len(core) < 4 or set(core) == {"*"} or not _LOOKS_SECRET.search(core):
+        return match.group(0)
+    return f"{prefix}{MASK}{value[len(core):]}"
+
+
 def redact_secrets(text: str) -> str:
     """Devuelve el texto con los secretos reconocidos sustituidos por [REDACTED]."""
     text = _PRIVATE_KEY.sub(MASK, text)
@@ -77,4 +107,5 @@ def redact_secrets(text: str) -> str:
     text = _URL_PASSWORD.sub(lambda m: m.group(1) + MASK, text)
     for pattern in _KNOWN_TOKENS:
         text = pattern.sub(MASK, text)
-    return _ASSIGNMENT.sub(_mask_assignment, text)
+    text = _ASSIGNMENT.sub(_mask_assignment, text)
+    return _FREE_TEXT.sub(_mask_free_text, text)
