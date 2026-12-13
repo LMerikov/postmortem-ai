@@ -7,7 +7,7 @@ import logging
 from config import Config
 from prompts.analyze import ANALYZE_USER_PROMPT, build_system_prompt
 from services.log_parser import DEFAULT_MAX_CHARS, preprocess
-from services.postmortem_shape import normalize_postmortem
+from services.postmortem_shape import missing_required_fields, normalize_postmortem
 from services.providers.factory import ProviderFactory
 
 logger = logging.getLogger(__name__)
@@ -24,10 +24,40 @@ class RateLimitedError(Exception):
         self.retry_after = retry_after
 
 
+class IncompletePostmortemError(ValueError):
+    """The model answered 200 but without a title or any timeline/action items.
+
+    Happens with a self-hosted model whose context window truncated the
+    prompt (Ollama defaults to 4096 tokens): the reply is parseable JSON
+    yet empty as a postmortem, so it must fail instead of being stored
+    and shown as a successful analysis.
+    """
+
+    def __init__(self, missing):
+        self.missing = list(missing)
+        super().__init__(
+            "Model returned an incomplete postmortem "
+            f"(missing or empty required fields: {', '.join(self.missing)}). "
+            "If this is a self-hosted/Ollama model, its context window may have "
+            "truncated the prompt; raise it on the model server "
+            "(e.g. OLLAMA_CONTEXT_LENGTH=16384 for Ollama) and retry."
+        )
+
+
+def _validated(postmortem):
+    """Normalized postmortem, or raise IncompletePostmortemError when unusable."""
+    normalized = normalize_postmortem(postmortem)
+    missing = missing_required_fields(normalized)
+    if missing:
+        raise IncompletePostmortemError(missing)
+    return normalized
+
+
 def _call_llm(system: str, user: str, max_tokens: int = 4096) -> dict:
     """
     Recorre la cadena de proveedores hasta que uno responda:
-    Groq principal → Groq secundario → Anthropic.
+    modelo local OpenAI-compatible (exclusivo si está configurado),
+    o Groq principal → Groq secundario → Anthropic.
     Si todos fallan por límite de uso, lanza RateLimitedError con la espera mínima.
     Si el principal llegó a su límite y contestó otro, la respuesta lleva `_model_fallback`.
     """
@@ -94,13 +124,14 @@ def analyze_logs(content: str, language: str = "es") -> dict:
             clean = re.sub(MARKDOWN_CODE_BLOCK_START, "", clean)
             clean = re.sub(MARKDOWN_CODE_BLOCK_END, "", clean)
         raw = json.loads(clean)
-    return _with_reduction(normalize_postmortem(raw), reduction)
+    return _with_reduction(_validated(raw), reduction)
 
 
 def analyze_logs_stream(content: str, language: str = "es"):
     """
-    Generator que streamea desde Groq (primario, ~500 tok/s).
-    Si Groq falla → fallback a Anthropic.
+    Generator que streamea desde el proveedor primario (Groq, el modelo local
+    configurado o Anthropic). Si Groq falla → fallback a Anthropic; en modo
+    local no hay fallback externo.
     """
     system_prompt, user_prompt, reduction = _prepare(content, language)
 
@@ -124,6 +155,11 @@ def analyze_logs_stream(content: str, language: str = "es"):
         logger.warning(f"Stream error from {provider.name}: {error_msg}")
 
     if error_msg and provider.name != "anthropic":
+        # Modo local: nunca reenviar los logs a un proveedor externo si el
+        # modelo local falla; la cadena ya es exclusiva (ver factory.py).
+        if provider.name == "openai-compatible" or ProviderFactory.openai_compatible_configured():
+            yield json.dumps({"status": "error", "message": error_msg})
+            return
         logger.info("Switching to Anthropic fallback for streaming")
         yield json.dumps({"status": "restarting", "message": "Provider failed, switching to fallback..."})
         anthropic_provider = ProviderFactory.get_anthropic_provider()
@@ -145,7 +181,9 @@ def analyze_logs_stream(content: str, language: str = "es"):
         clean = re.sub(MARKDOWN_CODE_BLOCK_START, "", clean)
         clean = re.sub(MARKDOWN_CODE_BLOCK_END, "", clean)
     try:
-        postmortem = _with_reduction(normalize_postmortem(json.loads(clean)), reduction)
+        postmortem = _with_reduction(_validated(json.loads(clean)), reduction)
         yield json.dumps({"status": "complete", "postmortem": postmortem})
+    except IncompletePostmortemError as e:
+        yield json.dumps({"status": "error", "message": str(e)})
     except json.JSONDecodeError as e:
         yield json.dumps({"status": "error", "message": f"JSON parse error: {str(e)}"})

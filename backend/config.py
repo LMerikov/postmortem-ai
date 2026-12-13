@@ -4,6 +4,18 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
+def _env(name: str) -> str:
+    """Env var `name`, stripped ("" when unset or blank)."""
+    return (os.getenv(name) or "").strip()
+
+
+def _env_int(name: str, default: int) -> int:
+    try:
+        return int(os.getenv(name) or default)
+    except (TypeError, ValueError):
+        return default
+
+
 class Config:
     ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
     CLAUDE_MODEL = os.getenv("CLAUDE_MODEL", "claude-sonnet-4-6")
@@ -17,6 +29,16 @@ class Config:
     # Segundo modelo de Groq si el principal llega a su límite. En el plan gratuito
     # cada modelo tiene su propio cupo, así que esto duplica la capacidad. "" lo desactiva.
     GROQ_FALLBACK_MODEL = os.getenv("GROQ_FALLBACK_MODEL", "openai/gpt-oss-20b")
+    # Modelo local/autohospedado compatible con la API de OpenAI (Ollama, llama.cpp,
+    # LM Studio, vLLM...). Configurado (base URL + modelo) es el único proveedor:
+    # Groq y Anthropic quedan fuera de la cadena para que los logs no salgan de la red.
+    # Solo se leen los nombres OPENAI_COMPATIBLE_*; los genéricos OPENAI_BASE_URL /
+    # OPENAI_MODEL / OPENAI_API_KEY se ignoran a propósito, porque suelen estar
+    # definidos para otras herramientas y no deben cambiar el proveedor en silencio.
+    OPENAI_COMPATIBLE_BASE_URL = _env("OPENAI_COMPATIBLE_BASE_URL")
+    OPENAI_COMPATIBLE_MODEL = _env("OPENAI_COMPATIBLE_MODEL")
+    OPENAI_COMPATIBLE_API_KEY = _env("OPENAI_COMPATIBLE_API_KEY")
+    OPENAI_COMPATIBLE_TIMEOUT = _env_int("OPENAI_COMPATIBLE_TIMEOUT", 120)
     CACHE_TTL_HOURS = int(os.getenv("CACHE_TTL_HOURS", "24"))
     MAX_LOG_TOKENS = int(os.getenv("MAX_LOG_TOKENS", "4000"))
     DEBUG = os.getenv("FLASK_ENV", "production") == "development"

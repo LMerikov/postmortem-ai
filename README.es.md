@@ -43,7 +43,7 @@ El modelo propone; el equipo valida. El documento separa el disparador inicial d
 ### Requisitos
 
 - Python 3.11 o posterior y Node.js 20 o posterior.
-- Una clave de [Groq](https://console.groq.com) o de [Anthropic](https://console.anthropic.com). Con las dos, Claude actúa como respaldo de Groq.
+- Una clave de [Groq](https://console.groq.com) o de [Anthropic](https://console.anthropic.com), o un modelo propio con API compatible con OpenAI (ver [Modelo propio o local](#modelo-propio-o-local-compatible-con-openai)). Con las dos claves, Claude actúa como respaldo de Groq.
 
 ### Backend
 
@@ -52,7 +52,7 @@ cd backend
 python3 -m venv venv
 source venv/bin/activate        # Windows: venv\Scripts\activate
 pip install -r requirements-dev.txt
-cp .env.example .env            # Agrega GROQ_API_KEY y/o ANTHROPIC_API_KEY
+cp .env.example .env            # Agrega GROQ_API_KEY y/o ANTHROPIC_API_KEY, o un modelo local (ver abajo)
 python app.py                   # http://127.0.0.1:5000
 ```
 
@@ -84,6 +84,7 @@ Los postmortems guardados están en [backend/demo](backend/demo); `scripts/gener
 - **Groq con GPT-OSS 120B** (`openai/gpt-oss-120b`) es el proveedor principal: rápido, con JSON fiable y razonamiento en esfuerzo bajo. Se cambia con `GROQ_MODEL`.
 - **Plan gratuito de Groq.** El límite es de 8.000 tokens por minuto (`GROQ_TPM_LIMIT`): los logs largos se reducen para caber (ver abajo), el servidor cae a `openai/gpt-oss-20b` (`GROQ_FALLBACK_MODEL`) si el principal se satura y, si aun así hay límite, responde 429 con el tiempo de espera y la interfaz reintenta sola.
 - **Anthropic Claude** entra como respaldo si Groq falla o no está configurado.
+- **Modelo propio compatible con OpenAI**: si `OPENAI_COMPATIBLE_BASE_URL` y `OPENAI_COMPATIBLE_MODEL` están definidos, ese modelo es el **único** proveedor (ver [abajo](#modelo-propio-o-local-compatible-con-openai)): Groq y Anthropic se omiten aunque tengan clave, para que los logs no salgan de tu red.
 - Antes de llamar al modelo, un **filtro local** aparta líneas `INFO`/`DEBUG`, hashes, UUIDs y direcciones de memoria para decidir si hay señales de incidente. Si no las hay, responde sin gastar una llamada. El texto filtrado solo se usa para esa decisión y para la caché: el modelo recibe el log con los secretos enmascarados pero con el ruido incluido, reducido si es demasiado largo (ver abajo).
 - Una **caché por similitud** reutiliza un análisis previo cuando los logs son casi iguales, solo dentro del mismo navegador.
 - Una **comprobación contra el log** se hace después de la respuesta del modelo. Las líneas de evidencia, las citas de la causa raíz, las horas del timeline y las versiones u horas de las acciones tomadas tienen que aparecer en el log; si no, se quitan y la página indica qué se quitó. Las cifras de impacto que no están en el log se señalan en la página.
@@ -98,8 +99,30 @@ Si sueles pegar logs más largos, usa un proveedor con más límite:
 
 - **Plan de pago de Groq:** pon en `GROQ_TPM_LIMIT` los tokens por minuto de tu plan, o `0` si no tiene límite por minuto.
 - **Anthropic Claude:** pon `ANTHROPIC_API_KEY` y deja `GROQ_API_KEY` vacía, para que Claude sea el proveedor principal.
+- **Modelo propio:** ver la sección siguiente. Recibe hasta 12.000 caracteres de log, igual que Anthropic.
 
-En los dos casos el modelo recibe hasta 12.000 caracteres de log. Los más largos se reducen de la misma forma.
+En estos casos el modelo recibe hasta 12.000 caracteres de log. Los más largos se reducen de la misma forma.
+
+### Modelo propio o local (compatible con OpenAI)
+
+Apunta el backend a cualquier modelo que sirva la API de chat completions de OpenAI, por ejemplo [Ollama](https://ollama.com), llama.cpp, LM Studio o vLLM. En `backend/.env`:
+
+```bash
+OPENAI_COMPATIBLE_BASE_URL=http://127.0.0.1:11434/v1   # Ejemplo de Ollama: raíz de la API, sin /chat/completions
+OPENAI_COMPATIBLE_MODEL=llama3.1
+# OPENAI_COMPATIBLE_API_KEY=            # opcional: la mayoría de los servidores locales no piden clave
+# OPENAI_COMPATIBLE_TIMEOUT=120         # opcional: segundos máximos de espera por una respuesta
+```
+
+Solo se leen los nombres `OPENAI_COMPATIBLE_*`: los genéricos `OPENAI_BASE_URL`, `OPENAI_MODEL` y `OPENAI_API_KEY` se ignoran a propósito, porque suelen estar definidos para otras herramientas y no deben cambiar el proveedor en silencio. No hace falta ninguna clave de Groq ni de Anthropic.
+
+Con la URL base y el modelo definidos, este proveedor es **exclusivo**: es el único de la cadena, tanto en streaming como sin streaming. Las claves de Groq y Anthropic en el mismo `.env` se ignoran y, si el endpoint local falla o responde con JSON inválido, el análisis termina con un error visible en lugar de enviar los logs a un respaldo externo. Con las dos variables vacías, el comportamiento anterior no cambia.
+
+**Ventana de contexto (Ollama):** el prompt de análisis ocupa unos 4500 tokens, así que la longitud de contexto por defecto de Ollama (4096) lo trunca en silencio y el modelo puede responder con un postmortem vacío. Sube el contexto **en el servidor de Ollama** antes de arrancarlo, por ejemplo `OLLAMA_CONTEXT_LENGTH=16384 ollama serve` (o defínela en el entorno del servicio/contenedor de Ollama; esta variable la lee Ollama, no el backend, y un contexto mayor en un modelo que lo soporte consume más RAM). Como red de seguridad, una respuesta sin un título no vacío o sin timeline ni acciones se rechaza ahora con un error que nombra los campos que faltan, en lugar de guardarse y mostrarse como un análisis correcto (un postmortem solo con timeline o solo con acciones sigue siendo válido).
+
+**Tiempos de espera:** un modelo local puede tardar bastante más de 120 s (un arranque en frío en una GPU M-series superó los 120 s) y el valor por defecto del proveedor es 120 s. Pon por ejemplo `OPENAI_COMPATIBLE_TIMEOUT=300` en `backend/.env`. Con gunicorn en producción basta con eso: `gunicorn.conf.py` deriva el timeout del worker de la misma variable (`max(GUNICORN_TIMEOUT, OPENAI_COMPATIBLE_TIMEOUT + 30)`, valores por defecto 120/120 → 150 s), así que define `GUNICORN_TIMEOUT` solo para subir ese suelo; antes, subir únicamente `OPENAI_COMPATIBLE_TIMEOUT` seguía siendo cortado por el worker a los 120 s. Reinicia el backend tras cambiar cualquiera de los dos. Si hay un proxy inverso delante, sube también su tiempo de lectura (el `deploy/nginx.conf` incluido ya usa 300 s).
+
+El modelo recibe las mismas instrucciones, así que debe saber seguirlas y responder con el JSON del esquema fijo; un modelo pequeño puede dar un borrador más débil o inválido, que la página muestra entonces como error. `/api/health` lo anuncia como proveedor primario `openai-compatible`, sin respaldo.
 
 ## Arquitectura
 
@@ -107,7 +130,7 @@ En los dos casos el modelo recibe hasta 12.000 caracteres de log. Los más largo
 |------|------------|
 | Interfaz | React 18, Vite, Tailwind CSS, i18next, Framer Motion |
 | API | Flask 3, Gunicorn, Flask-Limiter |
-| IA | Groq (GPT-OSS 120B) y Anthropic Claude |
+| IA | Groq (GPT-OSS 120B), Anthropic Claude o un modelo propio compatible con OpenAI |
 | Datos | PostgreSQL en producción, SQLite en local |
 | Exportación | ReportLab (PDF) y Markdown |
 | Despliegue | Docker, Nginx y PostgreSQL (ver [Despliegue](#despliegue)) |
@@ -120,7 +143,7 @@ Flujo, límites de confianza y decisiones en [docs/ARQUITECTURA.md](docs/ARQUITE
 - **Enlaces compartibles.** Quien tenga el enlace de un postmortem puede abrirlo, como en un documento compartido.
 - **La revisión es local.** Las tareas marcadas y el estado "revisado" viven en el `localStorage` de cada navegador (solo identificadores y marcas, nunca el contenido). No se comparten con quien abra el enlace ni aparecen en las exportaciones.
 - **El servidor enmascara los secretos habituales** (contraseñas, claves de API, tokens, cabeceras de autorización, cookies, claves privadas y credenciales en URLs) antes de llamar al modelo, de la caché y de la base. Es de mejor esfuerzo y no cubre datos personales.
-- **Tus logs salen hacia Groq o Anthropic** para generar el análisis. Quita igualmente secretos y datos personales antes de pegar.
+- **Tus logs salen hacia Groq o Anthropic** para generar el análisis, salvo que configures un [modelo propio](#modelo-propio-o-local-compatible-con-openai), en cuyo caso van solo a ese endpoint. Quita igualmente secretos y datos personales antes de pegar.
 - Las claves de API viven solo en `backend/.env`, que Git ignora.
 - CSP estricta, sin cookies, límite de peticiones por IP y fuentes servidas desde el propio dominio.
 

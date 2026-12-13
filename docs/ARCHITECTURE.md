@@ -26,7 +26,9 @@ Browser ──POST /api/analyze──▶ Flask
                                        reduced: repeated lines are collapsed, and WARN/ERROR
                                        lines and changes (deploy, config…) are kept first.
                                        Groq (GPT-OSS 120B), GPT-OSS 20B if the first one is
-                                       rate limited, and Anthropic Claude as fallback.
+                                       rate limited, and Anthropic Claude as fallback. A
+                                       configured self-hosted OpenAI-compatible model is
+                                       the only provider in the chain (see README).
                                   │
                                   ▼
                        Postmortem JSON ─▶ normalized shape ─▶ check against the log
@@ -72,7 +74,7 @@ This is not authentication. Anyone who copies a browser's `localStorage` obtains
 ## Data that leaves the server
 
 - Before phase 1, `backend/services/redaction.py` replaces common secrets with `[REDACTED]`. It is best-effort and does not cover personal data.
-- The masked content (reduced if it does not fit the provider's limit, without the phase 1 noise filter) is sent to Groq or Anthropic to generate the postmortem. Neither provider uses API data for training by default, but the text does leave our infrastructure. That is why the UI asks you to remove passwords and tokens before pasting.
+- The masked content (reduced if it does not fit the provider's limit, without the phase 1 noise filter) is sent to Groq or Anthropic to generate the postmortem, unless a self-hosted OpenAI-compatible model is configured (`OPENAI_COMPATIBLE_BASE_URL` + `OPENAI_COMPATIBLE_MODEL`): then that endpoint is the only provider, external fallbacks are disabled, and the text goes only there. Neither external provider uses API data for training by default, but the text does leave our infrastructure. That is why the UI asks you to remove passwords and tokens before pasting.
 - The database stores the generated postmortem and, in the cache, up to 2,000 characters of the normalized content (no timestamps, IPs, UUIDs or long numbers).
 
 ## Trust boundaries

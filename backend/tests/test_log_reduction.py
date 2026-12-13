@@ -182,7 +182,8 @@ def test_analysis_says_the_log_was_reduced(groq_primary, monkeypatch):
 
     def fake_llm(system, user, max_tokens=4096):
         seen["user"] = user
-        return json.dumps({"title": "ok"})
+        return json.dumps({"title": "ok", "timeline": [{"time": "10:00", "event": "boom"}],
+                           "action_items": [{"description": "fix it"}]})
 
     monkeypatch.setattr(llm_service, "_call_llm", fake_llm)
     text = _buried(_example("05-queue-backlog.log"), 40)
@@ -196,12 +197,16 @@ def test_analysis_says_the_log_was_reduced(groq_primary, monkeypatch):
 
 
 def test_short_analysis_has_no_reduction_notice(groq_primary, monkeypatch):
-    monkeypatch.setattr(llm_service, "_call_llm", lambda *a, **k: {"title": "ok"})
+    monkeypatch.setattr(llm_service, "_call_llm", lambda *a, **k: {
+        "title": "ok", "timeline": [{"time": "10:00", "event": "boom"}],
+        "action_items": [{"description": "fix it"}]})
     assert "_input_reduction" not in llm_service.analyze_logs("2026-09-22 10:00:00 ERROR boom")
 
 
 def test_streamed_analysis_says_the_log_was_reduced(groq_primary, monkeypatch):
-    monkeypatch.setattr(groq_primary, "stream", lambda **_: iter(['{"title": ', '"ok"}']))
+    complete = json.dumps({"title": "ok", "timeline": [{"time": "10:00", "event": "boom"}],
+                           "action_items": [{"description": "fix it"}]})
+    monkeypatch.setattr(groq_primary, "stream", lambda **_: iter([complete[:20], complete[20:]]))
     text = _buried(_example("05-queue-backlog.log"), 40)
     events = [json.loads(e) for e in llm_service.analyze_logs_stream(text, language="es")]
     complete = events[-1]

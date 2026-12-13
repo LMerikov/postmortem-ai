@@ -78,3 +78,31 @@ def test_analyze_route_returns_429_with_retry_after(tmp_path, monkeypatch):
     assert resp.status_code == 429
     assert resp.get_json() == {"error": "rate_limited", "retry_after": 17}
     assert resp.headers["Retry-After"] == "17"
+
+
+def test_analyze_route_rejects_an_incomplete_postmortem_with_a_clear_error(tmp_path, monkeypatch):
+    """An empty model answer (e.g. prompt truncated by a 4096-token context
+    window) must not come back as a 200 postmortem."""
+    import importlib
+    monkeypatch.setenv("DATABASE_URL", "")
+    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "t2.db"))
+    for name in [m for m in sys.modules if m in ("config", "app") or m.startswith(("models", "routes", "services"))]:
+        del sys.modules[name]
+    app_module = importlib.import_module("app")
+    app_module.limiter.enabled = False
+
+    import routes.analyze as analyze_route
+
+    def incomplete(_content, language="es"):
+        raise analyze_route.IncompletePostmortemError(["title", "timeline", "action_items"])
+
+    monkeypatch.setattr(analyze_route, "analyze_logs", incomplete)
+    logs = "2026-01-01 ERROR payment-service timeout\n2026-01-01 ERROR checkout 503\n" * 5
+    resp = app_module.app.test_client().post(
+        "/api/analyze", json={"content": logs}, headers={"X-Client-Id": "alice-0000000000000000"}
+    )
+    assert resp.status_code == 500
+    body = resp.get_json()
+    assert "incomplete postmortem" in body["error"]
+    assert "title" in body["error"] and "timeline" in body["error"] and "action_items" in body["error"]
+    assert "OLLAMA_CONTEXT_LENGTH=16384" in body["error"]
