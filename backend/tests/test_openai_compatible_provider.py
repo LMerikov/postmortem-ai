@@ -324,7 +324,8 @@ def test_streaming_groq_failure_still_falls_back_to_anthropic(monkeypatch):
         model = "claude"
 
         def stream(self, system=None, user=None, max_tokens=4096, **_):
-            yield '{"title": "ok"}'
+            yield json.dumps({"title": "ok", "timeline": [{"time": "10:00", "event": "boom"}],
+                              "action_items": [{"description": "fix it"}]})
 
     monkeypatch.setattr(llm_service.ProviderFactory, "get_primary_provider",
                         classmethod(lambda cls: FailingGroq()))
@@ -337,6 +338,70 @@ def test_streaming_groq_failure_still_falls_back_to_anthropic(monkeypatch):
     assert events[-1]["postmortem"]["title"] == "ok"
 
 
+# --- incomplete (empty) answers are rejected ---------------------------------
+#
+# With Ollama's default 4096-token context the ~4500-token prompt is silently
+# truncated and the model can answer 200 with an empty postmortem. That must
+# fail with a clear error, not be reported as a successful analysis.
+
+@pytest.mark.parametrize("answer, missing", [
+    ({}, ["title", "timeline", "action_items"]),
+    ({"title": "  ", "timeline": [], "action_items": []}, ["title", "timeline", "action_items"]),
+    ({"title": "only a title"}, ["timeline", "action_items"]),
+    ({"title": "ok", "timeline": [{"time": "10:00", "event": "boom"}], "action_items": []}, ["action_items"]),
+])
+def test_analyze_logs_rejects_an_incomplete_postmortem(monkeypatch, answer, missing):
+    monkeypatch.setattr(llm_service, "_call_llm", lambda system, user: json.loads(json.dumps(answer)))
+
+    with pytest.raises(llm_service.IncompletePostmortemError) as exc:
+        llm_service.analyze_logs("ERROR boom")
+
+    message = str(exc.value)
+    assert exc.value.missing == missing
+    assert "incomplete postmortem" in message
+    assert "OLLAMA_CONTEXT_LENGTH=16384" in message
+    for field in missing:
+        assert field in message
+
+
+def test_streamed_empty_postmortem_is_an_error_not_complete(monkeypatch):
+    class EmptyLocal:
+        name = "openai-compatible"
+        model = "llama3.1"
+
+        def stream(self, system=None, user=None, max_tokens=4096, **_):
+            yield "{}"
+
+    monkeypatch.setattr(llm_service.ProviderFactory, "get_primary_provider",
+                        classmethod(lambda cls: EmptyLocal()))
+
+    events = [json.loads(e) for e in llm_service.analyze_logs_stream("ERROR boom")]
+
+    assert [e.get("status") for e in events] == ["generating", "error"]
+    assert "incomplete postmortem" in events[-1]["message"]
+    assert "title" in events[-1]["message"]
+
+
+def test_gunicorn_timeout_follows_the_provider_timeout():
+    """Raising OPENAI_COMPATIBLE_TIMEOUT alone must not be cut off by gunicorn."""
+    backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    code = "exec(open('gunicorn.conf.py').read()); print(timeout)"
+    base_env = {k: v for k, v in os.environ.items()
+                if k not in ("OPENAI_COMPATIBLE_TIMEOUT", "GUNICORN_TIMEOUT")}
+
+    def read_timeout(**values):
+        out = subprocess.run([sys.executable, "-c", code], cwd=backend_dir,
+                             env={**base_env, **values},
+                             capture_output=True, text=True, timeout=30)
+        assert out.returncode == 0, out.stderr
+        return int(out.stdout.strip())
+
+    assert read_timeout() == 150                                  # defaults: 120 provider + 30 margin
+    assert read_timeout(OPENAI_COMPATIBLE_TIMEOUT="300") == 330   # cold local model
+    assert read_timeout(OPENAI_COMPATIBLE_TIMEOUT="300", GUNICORN_TIMEOUT="600") == 600
+    assert read_timeout(OPENAI_COMPATIBLE_TIMEOUT="not-a-number") == 150
+
+
 # --- end to end against a real local HTTP endpoint -----------------------------
 
 class _LocalModelHandler(BaseHTTPRequestHandler):
@@ -345,7 +410,8 @@ class _LocalModelHandler(BaseHTTPRequestHandler):
         "summary": "The payment service timed out.",
         "timeline": [{"time": "2026-01-01 10:00:01", "event": "payment timeout"}],
         "root_cause": "payment timeout",
-        "impact": "checkout failed", "action_items": [],
+        "impact": "checkout failed",
+        "action_items": [{"description": "fix payment timeout", "priority": "HIGH", "owner": "backend"}],
     })
 
     def log_message(self, *args):

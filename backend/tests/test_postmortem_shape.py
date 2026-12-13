@@ -6,7 +6,7 @@ from flask import Flask
 from services import llm_service
 from services.markdown_generator import generate_markdown
 from services.pdf_generator import generate_pdf
-from services.postmortem_shape import normalize_postmortem
+from services.postmortem_shape import missing_required_fields, normalize_postmortem
 
 # Forma real devuelta por Groq con examples/logs/01-db-pool-exhausted.log: el primer
 # elemento es un objeto y los siguientes son objetos codificados como texto JSON.
@@ -78,6 +78,15 @@ def test_other_fields_and_input_are_left_alone():
     assert "timeline" not in normalize_postmortem({"title": "x"})
     assert normalize_postmortem(None) is None
     assert normalize_postmortem("texto") == "texto"
+
+
+def test_missing_required_fields_flags_empty_postmortems():
+    complete = {"title": "ok", "timeline": [{"event": "boom"}], "action_items": [{"description": "fix"}]}
+    assert missing_required_fields(normalize_postmortem(complete)) == []
+    assert missing_required_fields(normalize_postmortem({})) == ["title", "timeline", "action_items"]
+    assert missing_required_fields(normalize_postmortem({"title": "ok"})) == ["timeline", "action_items"]
+    assert missing_required_fields(None) == ["title", "timeline", "action_items"]
+    assert missing_required_fields("texto") == ["title", "timeline", "action_items"]
 
 
 def test_pdf_builds_from_a_malformed_record():

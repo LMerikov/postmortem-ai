@@ -66,8 +66,12 @@ class OpenAICompatibleProvider(LLMProvider):
         self.base_url = _normalize_base_url(base_url)
         self.model = model
         self.api_key = api_key or ""
-        # Local generation is far slower than Groq's; the default matches the
-        # gunicorn worker timeout and can be raised with OPENAI_COMPATIBLE_TIMEOUT.
+        # Local generation is far slower than Groq's (a cold start can exceed
+        # 120s); raise it with OPENAI_COMPATIBLE_TIMEOUT. gunicorn.conf.py
+        # derives its worker timeout from the same variable (provider + 30s,
+        # or GUNICORN_TIMEOUT if higher), so raising only this value is enough
+        # under gunicorn too — a reverse proxy in front may still need its
+        # own timeout raised (deploy/nginx.conf uses 300s).
         self.timeout = timeout or 120
         self.chat_url = f"{self.base_url}/chat/completions"
         self.models_url = f"{self.base_url}/models"
