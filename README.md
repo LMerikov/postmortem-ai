@@ -116,7 +116,7 @@ OPENAI_COMPATIBLE_MODEL=llama3.1
 # OPENAI_COMPATIBLE_TIMEOUT=120         # optional: seconds to wait for an answer
 ```
 
-`OPENAI_BASE_URL`, `OPENAI_MODEL` and `OPENAI_API_KEY` are accepted as aliases. No Groq or Anthropic key is needed.
+Only the `OPENAI_COMPATIBLE_*` names are read: the generic `OPENAI_BASE_URL`, `OPENAI_MODEL` and `OPENAI_API_KEY` are intentionally ignored, since they are often set for other tools and must not silently switch the provider. No Groq or Anthropic key is needed.
 
 When the base URL and model are set, this provider is **exclusive**: it is the only one in the chain, for both the streaming and non-streaming paths. Groq and Anthropic keys in the same `.env` are ignored, and if the local endpoint fails or answers with invalid JSON, the analysis fails with a visible error instead of sending the logs to an external fallback. Leave the two variables empty and the behaviour above is unchanged.
 

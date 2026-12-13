@@ -114,7 +114,7 @@ OPENAI_COMPATIBLE_MODEL=llama3.1
 # OPENAI_COMPATIBLE_TIMEOUT=120         # opcional: segundos máximos de espera por una respuesta
 ```
 
-`OPENAI_BASE_URL`, `OPENAI_MODEL` y `OPENAI_API_KEY` se aceptan como alias. No hace falta ninguna clave de Groq ni de Anthropic.
+Solo se leen los nombres `OPENAI_COMPATIBLE_*`: los genéricos `OPENAI_BASE_URL`, `OPENAI_MODEL` y `OPENAI_API_KEY` se ignoran a propósito, porque suelen estar definidos para otras herramientas y no deben cambiar el proveedor en silencio. No hace falta ninguna clave de Groq ni de Anthropic.
 
 Con la URL base y el modelo definidos, este proveedor es **exclusivo**: es el único de la cadena, tanto en streaming como sin streaming. Las claves de Groq y Anthropic en el mismo `.env` se ignoran y, si el endpoint local falla o responde con JSON inválido, el análisis termina con un error visible en lugar de enviar los logs a un respaldo externo. Con las dos variables vacías, el comportamiento anterior no cambia.
 

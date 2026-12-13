@@ -1,6 +1,7 @@
 """OpenAI-compatible (self-hosted/local) provider and its place in the chain."""
 import json
 import os
+import subprocess
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -10,7 +11,7 @@ import requests
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from config import Config, _env_first  # noqa: E402
+from config import Config, _env  # noqa: E402
 from services import llm_service  # noqa: E402
 from services.providers.factory import ProviderFactory  # noqa: E402
 from services.providers.openai_compatible_provider import OpenAICompatibleProvider  # noqa: E402
@@ -201,13 +202,41 @@ def test_local_provider_is_free_and_named():
 
 # --- config -----------------------------------------------------------------
 
-def test_env_first_prefers_the_prefixed_name_then_the_alias(monkeypatch):
+def test_env_strips_the_value(monkeypatch):
     monkeypatch.setenv("OPENAI_COMPATIBLE_BASE_URL", " http://a/v1 ")
-    monkeypatch.setenv("OPENAI_BASE_URL", "http://b/v1")
-    assert _env_first("OPENAI_COMPATIBLE_BASE_URL", "OPENAI_BASE_URL") == "http://a/v1"
+    assert _env("OPENAI_COMPATIBLE_BASE_URL") == "http://a/v1"
 
-    monkeypatch.delenv("OPENAI_COMPATIBLE_BASE_URL")
-    assert _env_first("OPENAI_COMPATIBLE_BASE_URL", "OPENAI_BASE_URL") == "http://b/v1"
+
+def test_generic_openai_env_names_are_not_read_as_aliases():
+    """Only OPENAI_COMPATIBLE_* populates Config; generic OPENAI_* is ignored.
+
+    Checked in a fresh interpreter so module-level Config is re-read from the
+    controlled environment.
+    """
+    backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    base_env = {k: v for k, v in os.environ.items() if not k.startswith("OPENAI_")}
+    code = (
+        "from config import Config;"
+        "print(repr((Config.OPENAI_COMPATIBLE_BASE_URL,"
+        " Config.OPENAI_COMPATIBLE_MODEL, Config.OPENAI_COMPATIBLE_API_KEY)))"
+    )
+
+    def read_config(**values):
+        out = subprocess.run([sys.executable, "-c", code], cwd=backend_dir,
+                             env={**base_env, **values},
+                             capture_output=True, text=True, timeout=30)
+        assert out.returncode == 0, out.stderr
+        return out.stdout.strip()
+
+    # Generic names (often set for other tools) must not switch the provider.
+    assert read_config(OPENAI_BASE_URL="http://generic/v1",
+                       OPENAI_MODEL="generic-model",
+                       OPENAI_API_KEY="generic-key") == "('', '', '')"
+    # The prefixed names are the ones that count.
+    assert read_config(OPENAI_COMPATIBLE_BASE_URL=" http://a/v1 ",
+                       OPENAI_COMPATIBLE_MODEL="llama3.1",
+                       OPENAI_COMPATIBLE_API_KEY="secret") == \
+        "('http://a/v1', 'llama3.1', 'secret')"
 
 
 # --- factory: chain inclusion and exclusivity -------------------------------
