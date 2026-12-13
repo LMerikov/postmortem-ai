@@ -482,3 +482,90 @@ def test_non_string_ids_are_not_looked_up(sqlite_export_routes, monkeypatch, bad
 
     assert response.status_code == 200
     assert looked_up == []
+
+
+def test_title_as_number_returns_400(sqlite_export_routes):
+    _, export, _ = sqlite_export_routes
+    app = Flask(__name__)
+    app.register_blueprint(export.export_bp)
+
+    response = app.test_client().post("/api/export/markdown", json={
+        "postmortem": {**POSTMORTEM, "title": 123},
+    })
+    assert response.status_code == 400
+    assert "title must be a string" in response.get_json()["error"]
+
+
+def test_summary_as_list_returns_400(sqlite_export_routes):
+    _, export, _ = sqlite_export_routes
+    app = Flask(__name__)
+    app.register_blueprint(export.export_bp)
+
+    response = app.test_client().post("/api/export/markdown", json={
+        "postmortem": {**POSTMORTEM, "summary": ["a", "b", "c"]},
+    })
+    assert response.status_code == 400
+    assert "summary must be a string" in response.get_json()["error"]
+
+
+def test_root_cause_as_number_returns_400(sqlite_export_routes):
+    _, export, _ = sqlite_export_routes
+    app = Flask(__name__)
+    app.register_blueprint(export.export_bp)
+
+    response = app.test_client().post("/api/export/pdf", json={
+        "postmortem": {**POSTMORTEM, "root_cause": 456},
+    })
+    assert response.status_code == 400
+    assert "root_cause must be a string" in response.get_json()["error"]
+
+
+def test_security_assessment_as_number_returns_400(sqlite_export_routes):
+    _, export, _ = sqlite_export_routes
+    app = Flask(__name__)
+    app.register_blueprint(export.export_bp)
+
+    response = app.test_client().post("/api/export/pdf", json={
+        "postmortem": {**POSTMORTEM, "security_assessment": 789},
+    })
+    assert response.status_code == 400
+    assert "security_assessment must be an object" in response.get_json()["error"]
+
+
+def test_security_assessment_as_list_returns_400(sqlite_export_routes):
+    _, export, _ = sqlite_export_routes
+    app = Flask(__name__)
+    app.register_blueprint(export.export_bp)
+
+    response = app.test_client().post("/api/export/pdf", json={
+        "postmortem": {**POSTMORTEM, "security_assessment": ["detected", "no"]},
+    })
+    assert response.status_code == 400
+    assert "security_assessment must be an object" in response.get_json()["error"]
+
+
+@pytest.mark.parametrize("field", ["title", "summary", "root_cause", "security_assessment"])
+def test_missing_optional_fields_still_export(sqlite_export_routes, field):
+    """The exporter must not start rejecting records that simply omit a field."""
+    _, export, _ = sqlite_export_routes
+    app = Flask(__name__)
+    app.register_blueprint(export.export_bp)
+
+    postmortem = {k: v for k, v in POSTMORTEM.items() if k != field}
+    response = app.test_client().post("/api/export/markdown", json={"postmortem": postmortem})
+
+    assert response.status_code == 200
+
+
+def test_dict_security_assessment_still_exports(sqlite_export_routes):
+    _, export, _ = sqlite_export_routes
+    app = Flask(__name__)
+    app.register_blueprint(export.export_bp)
+
+    response = app.test_client().post("/api/export/pdf", json={
+        "postmortem": {**POSTMORTEM, "security_assessment": {"detected": "no", "details": "Sin indicios"}},
+    })
+
+    assert response.status_code == 200
+    assert response.mimetype == "application/pdf"
+
