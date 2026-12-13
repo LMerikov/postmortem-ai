@@ -89,6 +89,30 @@ def test_missing_required_fields_flags_empty_postmortems():
     assert missing_required_fields("texto") == ["title", "timeline", "action_items"]
 
 
+def test_missing_required_fields_allows_empty_timeline_with_action_items():
+    """Maintainer case: a vague description-only incident has 3 action items
+    but an empty timeline; it must not be rejected. The symmetric case
+    (timeline only) is equally valid. Title is still required."""
+    vague = {
+        "title": "Vague incident",
+        "timeline": [],
+        "action_items": [
+            {"description": "clarify impact"},
+            {"description": "assign owner"},
+            {"description": "follow up"},
+        ],
+    }
+    assert missing_required_fields(normalize_postmortem(vague)) == []
+
+    timeline_only = {"title": "ok", "timeline": [{"event": "boom"}], "action_items": []}
+    assert missing_required_fields(normalize_postmortem(timeline_only)) == []
+
+    assert missing_required_fields(normalize_postmortem(
+        {"title": "ok", "timeline": [], "action_items": []})) == ["timeline", "action_items"]
+    assert missing_required_fields(normalize_postmortem(
+        {"title": "  ", "timeline": [{"event": "boom"}], "action_items": [{"description": "fix"}]})) == ["title"]
+
+
 def test_pdf_builds_from_a_malformed_record():
     assert generate_pdf(MALFORMED).startswith(b"%PDF")
 

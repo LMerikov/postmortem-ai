@@ -348,7 +348,9 @@ def test_streaming_groq_failure_still_falls_back_to_anthropic(monkeypatch):
     ({}, ["title", "timeline", "action_items"]),
     ({"title": "  ", "timeline": [], "action_items": []}, ["title", "timeline", "action_items"]),
     ({"title": "only a title"}, ["timeline", "action_items"]),
-    ({"title": "ok", "timeline": [{"time": "10:00", "event": "boom"}], "action_items": []}, ["action_items"]),
+    ({"title": "ok", "timeline": [], "action_items": []}, ["timeline", "action_items"]),
+    ({"title": "  ", "timeline": [{"time": "10:00", "event": "boom"}],
+      "action_items": [{"description": "fix it"}]}, ["title"]),
 ])
 def test_analyze_logs_rejects_an_incomplete_postmortem(monkeypatch, answer, missing):
     monkeypatch.setattr(llm_service, "_call_llm", lambda system, user: json.loads(json.dumps(answer)))
@@ -362,6 +364,22 @@ def test_analyze_logs_rejects_an_incomplete_postmortem(monkeypatch, answer, miss
     assert "OLLAMA_CONTEXT_LENGTH=16384" in message
     for field in missing:
         assert field in message
+
+
+@pytest.mark.parametrize("answer", [
+    # Maintainer case: empty timeline but 3 action items is a valid analysis.
+    {"title": "Vague incident", "timeline": [],
+     "action_items": [{"description": "clarify impact"}, {"description": "assign owner"},
+                      {"description": "follow up"}]},
+    # Symmetric case: timeline present, no action items yet.
+    {"title": "ok", "timeline": [{"time": "10:00", "event": "boom"}], "action_items": []},
+])
+def test_analyze_logs_accepts_title_plus_one_of_timeline_or_action_items(monkeypatch, answer):
+    monkeypatch.setattr(llm_service, "_call_llm", lambda system, user: json.loads(json.dumps(answer)))
+
+    result = llm_service.analyze_logs("ERROR boom")
+
+    assert result["title"] == answer["title"]
 
 
 def test_streamed_empty_postmortem_is_an_error_not_complete(monkeypatch):

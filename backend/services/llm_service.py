@@ -25,7 +25,7 @@ class RateLimitedError(Exception):
 
 
 class IncompletePostmortemError(ValueError):
-    """The model answered 200 but without title/timeline/action_items.
+    """The model answered 200 but without a title or any timeline/action items.
 
     Happens with a self-hosted model whose context window truncated the
     prompt (Ollama defaults to 4096 tokens): the reply is parseable JSON
