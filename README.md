@@ -43,7 +43,7 @@ The model proposes; the team validates. The document separates the initial trigg
 ### Requirements
 
 - Python 3.11+ and Node.js 20+.
-- A [Groq](https://console.groq.com) or [Anthropic](https://console.anthropic.com) API key. With both, Claude is the fallback for Groq.
+- A [Groq](https://console.groq.com) or [Anthropic](https://console.anthropic.com) API key, or a self-hosted model with an OpenAI-compatible API (see [Self-hosted or local model](#self-hosted-or-local-model-openai-compatible)). With both keys, Claude is the fallback for Groq.
 
 ### Backend
 
@@ -52,7 +52,7 @@ cd backend
 python3 -m venv venv
 source venv/bin/activate        # Windows: venv\Scripts\activate
 pip install -r requirements-dev.txt
-cp .env.example .env            # Add GROQ_API_KEY and/or ANTHROPIC_API_KEY
+cp .env.example .env            # Add GROQ_API_KEY and/or ANTHROPIC_API_KEY, or a local model (see below)
 python app.py                   # http://127.0.0.1:5000
 ```
 
@@ -86,6 +86,7 @@ The stored postmortems live in [backend/demo](backend/demo); `scripts/generate_d
 - **Groq with GPT-OSS 120B** (`openai/gpt-oss-120b`) is the primary provider. Change it with `GROQ_MODEL`.
 - **Groq free tier:** the limit is 8,000 tokens per minute (`GROQ_TPM_LIMIT`). Long logs are reduced to fit (see below); the server falls back to `openai/gpt-oss-20b` (`GROQ_FALLBACK_MODEL`) when the primary is saturated and, if still limited, answers 429 with the wait time so the UI can retry.
 - **Anthropic Claude** takes over if Groq fails or is not configured.
+- **Self-hosted OpenAI-compatible model**: when `OPENAI_COMPATIBLE_BASE_URL` and `OPENAI_COMPATIBLE_MODEL` are both set, that model is the **only** provider used (see [below](#self-hosted-or-local-model-openai-compatible)): Groq and Anthropic are skipped even if their keys are present, so logs never leave your network.
 - Before calling a model, a **local filter** sets aside `INFO`/`DEBUG` lines, hashes, UUIDs and memory addresses to decide whether there is an incident signal. If there is none, it answers without making a call. The filtered text is only used for that decision and the cache: the model receives the log with secrets masked but noise included, reduced if it is too long (see below).
 - A **similarity cache** reuses an earlier analysis when logs are nearly identical, only within the same browser.
 - A **check against the log** runs after the model answers. Evidence lines, quotes in the root cause, timeline clock times and the versions or times in actions taken must appear in the log; if they do not, they are removed and the page says what was removed. Impact figures that are not in the log are pointed out on the page.
@@ -100,8 +101,26 @@ If you usually paste longer logs, use a provider with a higher limit:
 
 - **Paid Groq plan:** set `GROQ_TPM_LIMIT` to your plan's tokens per minute, or `0` if it has no per-minute limit.
 - **Anthropic Claude:** set `ANTHROPIC_API_KEY` and leave `GROQ_API_KEY` empty, so Claude is the primary provider.
+- **Self-hosted model:** see the next section. It receives up to 12,000 characters of log, like Anthropic.
 
-In both cases the model receives up to 12,000 characters of log. Longer logs are reduced the same way.
+In these cases the model receives up to 12,000 characters of log. Longer logs are reduced the same way.
+
+### Self-hosted or local model (OpenAI-compatible)
+
+Point the backend at any model that serves the OpenAI chat-completions API, for example [Ollama](https://ollama.com), llama.cpp, LM Studio or vLLM. In `backend/.env`:
+
+```bash
+OPENAI_COMPATIBLE_BASE_URL=http://127.0.0.1:11434/v1   # Ollama example: API root, without /chat/completions
+OPENAI_COMPATIBLE_MODEL=llama3.1
+# OPENAI_COMPATIBLE_API_KEY=            # optional: most local servers need no key
+# OPENAI_COMPATIBLE_TIMEOUT=120         # optional: seconds to wait for an answer
+```
+
+`OPENAI_BASE_URL`, `OPENAI_MODEL` and `OPENAI_API_KEY` are accepted as aliases. No Groq or Anthropic key is needed.
+
+When the base URL and model are set, this provider is **exclusive**: it is the only one in the chain, for both the streaming and non-streaming paths. Groq and Anthropic keys in the same `.env` are ignored, and if the local endpoint fails or answers with invalid JSON, the analysis fails with a visible error instead of sending the logs to an external fallback. Leave the two variables empty and the behaviour above is unchanged.
+
+The model receives the same prompts, so it needs to follow instructions and answer with JSON matching the fixed schema; a small model may produce a weaker or invalid draft, which the page then reports as an error. `/api/health` reports it as the `openai-compatible` primary provider with no fallback.
 
 ## Architecture
 
@@ -109,7 +128,7 @@ In both cases the model receives up to 12,000 characters of log. Longer logs are
 |-------|------------|
 | UI | React 18, Vite, Tailwind CSS, i18next, Framer Motion |
 | API | Flask 3, Gunicorn, Flask-Limiter |
-| AI | Groq (GPT-OSS 120B) and Anthropic Claude |
+| AI | Groq (GPT-OSS 120B), Anthropic Claude, or a self-hosted OpenAI-compatible model |
 | Data | PostgreSQL in production, SQLite locally |
 | Export | ReportLab (PDF) and Markdown |
 | Deployment | Docker, Nginx and PostgreSQL |
@@ -122,7 +141,7 @@ Flow, trust boundaries and decisions are in [docs/ARCHITECTURE.md](docs/ARCHITEC
 - **Shareable links.** Anyone with a postmortem link can open it.
 - **Review state is local.** Ticked tasks and the "reviewed" mark live in `localStorage` and are not shared or exported.
 - **Common secrets are masked on the server** (passwords, API keys, tokens, authorization headers, cookies, private keys and credentials in URLs) before the model call, the cache and the database. It is best effort and does not cover personal data.
-- **Your logs are sent to Groq or Anthropic** to generate the analysis. Remove secrets and personal data before pasting anyway.
+- **Your logs are sent to Groq or Anthropic** to generate the analysis, unless a [self-hosted model](#self-hosted-or-local-model-openai-compatible) is configured, in which case they go only to that endpoint. Remove secrets and personal data before pasting anyway.
 - API keys live only in `backend/.env`, which Git ignores.
 - Strict CSP, no cookies, per-IP rate limiting and self-hosted fonts.
 

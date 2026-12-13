@@ -76,11 +76,18 @@ def add_security_headers(response):
 @app.route("/api/health", methods=["GET"])
 @limiter.exempt
 def health():
+    if Config.OPENAI_COMPATIBLE_BASE_URL and Config.OPENAI_COMPATIBLE_MODEL:
+        # Modo local exclusivo: no se reportan Groq/Anthropic aunque tengan clave.
+        primary = {"provider": "openai-compatible", "model": Config.OPENAI_COMPATIBLE_MODEL}
+        fallback = None
+    else:
+        primary = {"provider": "groq", "model": Config.GROQ_MODEL} if Config.GROQ_API_KEY else None
+        fallback = {"provider": "anthropic", "model": Config.CLAUDE_MODEL} if Config.ANTHROPIC_API_KEY else None
     return jsonify({
         "status": "ok",
         "demo": Config.DEMO_MODE,
-        "primary": {"provider": "groq", "model": Config.GROQ_MODEL} if Config.GROQ_API_KEY else None,
-        "fallback": {"provider": "anthropic", "model": Config.CLAUDE_MODEL} if Config.ANTHROPIC_API_KEY else None,
+        "primary": primary,
+        "fallback": fallback,
     })
 
 

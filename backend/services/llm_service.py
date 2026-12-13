@@ -27,7 +27,8 @@ class RateLimitedError(Exception):
 def _call_llm(system: str, user: str, max_tokens: int = 4096) -> dict:
     """
     Recorre la cadena de proveedores hasta que uno responda:
-    Groq principal → Groq secundario → Anthropic.
+    modelo local OpenAI-compatible (exclusivo si está configurado),
+    o Groq principal → Groq secundario → Anthropic.
     Si todos fallan por límite de uso, lanza RateLimitedError con la espera mínima.
     Si el principal llegó a su límite y contestó otro, la respuesta lleva `_model_fallback`.
     """
@@ -99,8 +100,9 @@ def analyze_logs(content: str, language: str = "es") -> dict:
 
 def analyze_logs_stream(content: str, language: str = "es"):
     """
-    Generator que streamea desde Groq (primario, ~500 tok/s).
-    Si Groq falla → fallback a Anthropic.
+    Generator que streamea desde el proveedor primario (Groq, el modelo local
+    configurado o Anthropic). Si Groq falla → fallback a Anthropic; en modo
+    local no hay fallback externo.
     """
     system_prompt, user_prompt, reduction = _prepare(content, language)
 
@@ -124,6 +126,11 @@ def analyze_logs_stream(content: str, language: str = "es"):
         logger.warning(f"Stream error from {provider.name}: {error_msg}")
 
     if error_msg and provider.name != "anthropic":
+        # Modo local: nunca reenviar los logs a un proveedor externo si el
+        # modelo local falla; la cadena ya es exclusiva (ver factory.py).
+        if provider.name == "openai-compatible" or ProviderFactory.openai_compatible_configured():
+            yield json.dumps({"status": "error", "message": error_msg})
+            return
         logger.info("Switching to Anthropic fallback for streaming")
         yield json.dumps({"status": "restarting", "message": "Provider failed, switching to fallback..."})
         anthropic_provider = ProviderFactory.get_anthropic_provider()

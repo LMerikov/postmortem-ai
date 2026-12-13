@@ -25,7 +25,9 @@ Navegador ──POST /api/analyze──▶ Flask
                                        se agrupan las líneas repetidas y se conservan primero
                                        las de WARN/ERROR y los cambios (deploy, config…).
                                        Groq (GPT-OSS 120B), GPT-OSS 20B si el primero está
-                                       limitado, y Anthropic Claude como respaldo.
+                                       limitado, y Anthropic Claude como respaldo. Un modelo
+                                       propio compatible con OpenAI configurado es el único
+                                       proveedor de la cadena (ver el README).
                                   │
                                   ▼
                        Postmortem JSON ─▶ forma normalizada ─▶ comprobación contra el log
@@ -71,7 +73,7 @@ Esto no es autenticación. Quien copie el `localStorage` de un navegador obtiene
 ## Datos que salen del servidor
 
 - Antes de la fase 1, `backend/services/redaction.py` sustituye los secretos habituales por `[REDACTED]`. Es de mejor esfuerzo y no cubre datos personales.
-- El contenido enmascarado (reducido si no cabe en el límite del proveedor, sin el filtro de ruido de la fase 1) se envía a Groq o a Anthropic para generar el postmortem. Ninguno de los dos usa los datos de su API para entrenar por defecto, pero el texto sí sale de nuestra infraestructura. Por eso la interfaz pide quitar contraseñas y tokens antes de pegar.
+- El contenido enmascarado (reducido si no cabe en el límite del proveedor, sin el filtro de ruido de la fase 1) se envía a Groq o a Anthropic para generar el postmortem, salvo que configures un modelo propio compatible con OpenAI (`OPENAI_COMPATIBLE_BASE_URL` + `OPENAI_COMPATIBLE_MODEL`): entonces ese endpoint es el único proveedor, los respaldos externos quedan desactivados y el texto va solo allí. Ninguno de los dos proveedores externos usa los datos de su API para entrenar por defecto, pero el texto sí sale de nuestra infraestructura. Por eso la interfaz pide quitar contraseñas y tokens antes de pegar.
 - La base de datos guarda el postmortem generado y, en la caché, hasta 2.000 caracteres del contenido normalizado (sin timestamps, IPs, UUIDs ni números largos).
 
 ## Límites de confianza
