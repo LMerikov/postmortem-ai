@@ -5,6 +5,7 @@ import os
 import sqlite3
 import sys
 import time
+from pathlib import Path
 
 import pytest
 
@@ -59,6 +60,32 @@ def test_masks_secrets_written_in_a_sentence(line):
 
 def test_keeps_the_sentence_punctuation():
     assert redact_secrets(f"La contraseña es {FAKE}.") == f"La contraseña es {MASK}."
+
+
+@pytest.mark.parametrize("line,word", [
+    ("la clave es hunter", "hunter"),
+    ("the token is canguro", "canguro"),
+    ("the password is swordfish", "swordfish"),
+    ("la contraseña del admin es canguro", "canguro"),
+])
+def test_masks_a_single_word_secret_written_in_a_sentence(line, word):
+    """A plain word is a secret too: it carries no digits, so the old heuristic skipped it."""
+    result = redact_secrets(line)
+    assert word not in result and MASK in result
+    assert redact_secrets(result) == result
+
+
+@pytest.mark.parametrize("line", [
+    "the token is HS256",
+    "el token es HS256",
+    "the response body is UTF-8",
+    "the digest is SHA256",
+    'the token is "HS256"',
+    "the key is base64",
+])
+def test_leaves_algorithm_and_encoding_names_alone(line):
+    """Algorithm and encoding names are not secrets even though they contain digits."""
+    assert redact_secrets(line) == line
 
 
 @pytest.mark.parametrize("line", [
@@ -130,6 +157,16 @@ def test_large_hostile_input_stays_fast(chunk):
     start = time.perf_counter()
     redact_secrets(chunk * (100_000 // len(chunk)))
     assert time.perf_counter() - start < 2
+
+
+def test_example_logs_are_left_untouched():
+    """The shipped example logs hold no secrets, so masking them must be a no-op."""
+    root = Path(__file__).resolve().parents[2]
+    paths = sorted((root / "examples" / "logs").glob("*.log"))
+    assert paths, "example logs not found"
+    for path in paths:
+        text = path.read_text(encoding="utf-8")
+        assert redact_secrets(text) == text, path.name
 
 
 @pytest.mark.parametrize("stream", [False, True])

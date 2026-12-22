@@ -59,6 +59,40 @@ _ASSIGNMENT = re.compile(
 
 _NOT_SECRETS = {"", "null", "none", "nil", "true", "false", "undefined"}
 
+# Nombres de algoritmo o de codificación: "the token is HS256", "the body is UTF-8".
+# No son secretos aunque lleven cifras, así que se dejan como están.
+_FORMAT_NAMES = {
+    "utf-8", "utf8", "utf-16", "utf16", "utf-32", "utf32", "ascii", "latin-1", "iso-8859-1",
+    "base64", "base64url", "hex", "md5", "sha1", "sha-1", "sha256", "sha-256", "sha384",
+    "sha512", "sha-512", "hs256", "hs384", "hs512", "rs256", "rs384", "rs512", "es256",
+    "es384", "es512", "ps256", "ps384", "ps512", "ed25519", "aes-128", "aes-256", "aes128",
+    "aes256", "aes-128-gcm", "chacha20", "tls1.2", "tls1.3", "tlsv1.2", "tlsv1.3",
+    "iso-8601", "rfc3339", "pbkdf2", "bcrypt", "scrypt", "argon2", "uuid", "jwt",
+}
+
+# Palabras que describen el ESTADO de una credencial, no su valor: "the password is
+# incorrect", "la clave: revisar el balanceador". Sin esta lista, enmascarar cualquier
+# palabra suelta convertiría cada frase de log en un [REDACTED] (issue #84).
+_PROSE_VALUES = {
+    # inglés
+    "incorrect", "invalid", "wrong", "missing", "required", "expired", "empty", "null", "none",
+    "unknown", "hidden", "masked", "redacted", "blank", "unset", "valid", "checked", "verified",
+    "rejected", "denied", "accepted", "changed", "rotated", "reset", "revoked", "configured",
+    "disabled", "enabled", "supported", "unsupported", "strong", "weak", "short", "long",
+    "available", "unavailable", "present", "absent", "blocked", "locked", "leaked", "exposed",
+    "encrypted", "hashed", "salted", "stored", "loaded", "used", "unused", "ignored",
+    "deprecated", "correct", "read", "passed", "taken", "sent", "kept", "held", "printed",
+    "logged", "shown", "written", "given", "needed", "expected", "supposed", "called", "named",
+    "known", "marked", "flagged", "refreshed", "renewed", "cached", "flushed", "cleared",
+    # español
+    "incorrecta", "incorrecto", "correcta", "correcto", "inválida", "inválido", "invalida",
+    "invalido", "requerida", "requerido", "expirada", "expirado", "caducada", "caducado",
+    "rechazada", "rechazado", "aceptada", "aceptado", "vacía", "vacío", "vacia", "vacio",
+    "corta", "corto", "cambiado", "cambiada", "rotada", "rotado", "configurada", "configurado",
+    "deshabilitada", "habilitada", "oculta", "oculto", "revisar", "revisada", "revisado",
+    "duplicada", "ilegible", "perdida", "perdido", "guardada", "guardado", "cargada", "cargado",
+}
+
 # Secretos escritos en una frase, en inglés o español: "the password is xxx",
 # "la clave de admin es xxx", "contraseña: xxx". El grupo 1 se conserva.
 _FREE_TEXT = re.compile(
@@ -72,11 +106,10 @@ _FREE_TEXT = re.compile(
     re.IGNORECASE,
 )
 
-# Sin comillas, solo se enmascara lo que no parece una palabra corriente: con cifras,
-# símbolos o mayúsculas en medio. Así "the password is incorrect" queda igual.
-_LOOKS_SECRET = re.compile(r"\d|[!@#$%^&*+=?~]|[a-z][A-Z]")
-
-
+# Sin comillas, se enmascara cualquier palabra suelta salvo las que describen el estado
+# de la credencial (`_PROSE_VALUES`) o el formato (`_FORMAT_NAMES`). Antes solo se
+# enmascaraba lo que llevaba cifras o símbolos, así que "la clave es hunter" pasaba de
+# largo; ver issue #84.
 def _mask_assignment(match: re.Match) -> str:
     prefix, value = match.group(1), match.group(2)
     quote = value[0] if value[0] in "\"'" else ""
@@ -90,11 +123,14 @@ def _mask_free_text(match: re.Match) -> str:
     prefix, value = match.group(1), match.group(2)
     if value[0] in "\"'`":
         inner = value[1:-1]
-        if inner.lower() in _NOT_SECRETS or MASK in inner:
+        if inner.lower() in _NOT_SECRETS or inner.lower() in _FORMAT_NAMES or MASK in inner:
             return match.group(0)
         return f"{prefix}{value[0]}{MASK}{value[0]}"
     core = value.rstrip(".:?!")  # la puntuación de la frase no es parte del secreto
-    if len(core) < 4 or set(core) == {"*"} or not _LOOKS_SECRET.search(core):
+    bare = core.lower()
+    if len(core) < 4 or set(core) == {"*"}:
+        return match.group(0)
+    if bare in _NOT_SECRETS or bare in _FORMAT_NAMES or bare in _PROSE_VALUES:
         return match.group(0)
     return f"{prefix}{MASK}{value[len(core):]}"
 
