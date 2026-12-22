@@ -127,54 +127,94 @@ def analyze_logs(content: str, language: str = "es") -> dict:
     return _with_reduction(_validated(raw), reduction)
 
 
+def _provider_key(provider) -> tuple[str, str]:
+    """(nombre, modelo) para no repetir un proveedor que ya está en la lista.
+
+    El primario y el de la cadena son instancias distintas del mismo modelo (`groq` se cachea
+    como `groq` y como `groq:<modelo>`), así que comparar por identidad no basta.
+    """
+    return (getattr(provider, "name", ""), getattr(provider, "model", ""))
+
+
+def _stream_providers() -> list:
+    """Proveedores a intentar en streaming: la misma cadena que usa la ruta sin streaming.
+
+    Groq principal → Groq secundario (`GROQ_FALLBACK_MODEL`) → Anthropic, o solo el modelo
+    local cuando está configurado. Antes el streaming usaba el primario y saltaba directo a
+    Anthropic, así que el modelo secundario de Groq nunca se intentaba y, sin
+    `ANTHROPIC_API_KEY`, el cliente recibía el error de autenticación del SDK en vez de un
+    mensaje que dijera qué configurar.
+    """
+    primary = ProviderFactory.get_primary_provider()  # RuntimeError si no hay ninguno
+    if getattr(primary, "name", "") == "openai-compatible" or ProviderFactory.openai_compatible_configured():
+        # Modo local: la cadena es exclusiva, nunca se reenvían los logs a un proveedor externo.
+        return [primary]
+
+    providers = [primary]
+    seen = {_provider_key(primary)}
+    try:
+        chain = ProviderFactory.get_provider_chain()
+    except Exception as e:  # sin cadena: se sigue con el primario
+        logger.info(f"Provider chain unavailable for streaming: {e}")
+        chain = []
+    for provider in chain:
+        key = _provider_key(provider)
+        if key not in seen:
+            seen.add(key)
+            providers.append(provider)
+    return providers
+
+
 def analyze_logs_stream(content: str, language: str = "es"):
     """
-    Generator que streamea desde el proveedor primario (Groq, el modelo local
-    configurado o Anthropic). Si Groq falla → fallback a Anthropic; en modo
-    local no hay fallback externo.
+    Generator que streamea el postmortem recorriendo la cadena completa de proveedores, la
+    misma que `_call_llm`: Groq principal → Groq secundario → Anthropic, o solo el modelo
+    local. Si un proveedor falla se avisa a la interfaz y se pasa al siguiente.
     """
     system_prompt, user_prompt, reduction = _prepare(content, language)
 
-    provider = ProviderFactory.get_primary_provider()
-    accumulated = ""
-    error_msg = None
-
     try:
-        for text in provider.stream(
-            system=system_prompt,
-            user=user_prompt,
-            max_tokens=4096
-        ):
-            if text.startswith("error: "):
-                error_msg = text[7:]
-                break
-            accumulated += text
-            yield json.dumps({"chunk": text, "status": "generating"})
-    except Exception as e:
-        error_msg = str(e)
-        logger.warning(f"Stream error from {provider.name}: {error_msg}")
+        providers = _stream_providers()
+    except Exception as e:  # ningún proveedor configurado
+        yield json.dumps({"status": "error", "message": str(e)})
+        return
 
-    if error_msg and provider.name != "anthropic":
-        # Modo local: nunca reenviar los logs a un proveedor externo si el
-        # modelo local falla; la cadena ya es exclusiva (ver factory.py).
-        if provider.name == "openai-compatible" or ProviderFactory.openai_compatible_configured():
-            yield json.dumps({"status": "error", "message": error_msg})
-            return
-        logger.info("Switching to Anthropic fallback for streaming")
-        yield json.dumps({"status": "restarting", "message": "Provider failed, switching to fallback..."})
-        anthropic_provider = ProviderFactory.get_anthropic_provider()
+    errors = []
+    last_error = None
+    accumulated = ""
+    for index, provider in enumerate(providers):
+        if index:
+            yield json.dumps({"status": "restarting", "message": "Provider failed, switching to fallback..."})
         accumulated = ""
+        attempt_error = None
         try:
-            for text in anthropic_provider.stream(
+            for text in provider.stream(
                 system=system_prompt,
                 user=user_prompt,
                 max_tokens=4096
             ):
+                if text.startswith("error: "):
+                    attempt_error = text[7:]
+                    break
                 accumulated += text
                 yield json.dumps({"chunk": text, "status": "generating"})
         except Exception as e:
-            yield json.dumps({"status": "error", "message": f"Fallback provider failed: {str(e)}"})
-            return
+            attempt_error = str(e)
+
+        if not attempt_error:
+            break
+        logger.warning(f"Stream error from {provider.name}: {attempt_error}")
+        last_error = attempt_error
+        errors.append(f"{provider.name} ({_provider_key(provider)[1]}): {attempt_error}")
+    else:
+        if len(providers) > 1:
+            message = "All LLM providers failed while streaming: " + " | ".join(errors)
+            if not any(p.name == "anthropic" for p in providers):
+                message += ". Set ANTHROPIC_API_KEY to add the Anthropic fallback."
+        else:
+            message = last_error or ""
+        yield json.dumps({"status": "error", "message": message})
+        return
 
     clean = accumulated.strip()
     if clean.startswith("```"):
