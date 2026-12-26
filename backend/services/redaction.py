@@ -84,6 +84,10 @@ _PROSE_VALUES = {
     "deprecated", "correct", "read", "passed", "taken", "sent", "kept", "held", "printed",
     "logged", "shown", "written", "given", "needed", "expected", "supposed", "called", "named",
     "known", "marked", "flagged", "refreshed", "renewed", "cached", "flushed", "cleared",
+    # adverbios y auxiliares que suelen seguir a "is": "the token is still valid",
+    # "the password is being rotated", "the secret is currently pending"
+    "being", "still", "also", "just", "already", "currently", "about",
+    "stale", "pending", "good",
     # español
     "incorrecta", "incorrecto", "correcta", "correcto", "inválida", "inválido", "invalida",
     "invalido", "requerida", "requerido", "expirada", "expirado", "caducada", "caducado",
@@ -91,7 +95,13 @@ _PROSE_VALUES = {
     "corta", "corto", "cambiado", "cambiada", "rotada", "rotado", "configurada", "configurado",
     "deshabilitada", "habilitada", "oculta", "oculto", "revisar", "revisada", "revisado",
     "duplicada", "ilegible", "perdida", "perdido", "guardada", "guardado", "cargada", "cargado",
+    "secreta", "nueva",
 }
+
+# Un verbo en gerundio o participio describe el ESTADO de la credencial, no su valor:
+# "the token is expiring", "the password is being rotated", "the key is malformed",
+# "la clave está cargada". Se tratan como `_PROSE_VALUES` sin listarlos uno a uno.
+_STATE_SUFFIXES = ("ing", "ed", "ado", "ada", "ido", "ida")
 
 # Secretos escritos en una frase, en inglés o español: "the password is xxx",
 # "la clave de admin es xxx", "contraseña: xxx". El grupo 1 se conserva.
@@ -131,6 +141,9 @@ def _mask_free_text(match: re.Match) -> str:
     if len(core) < 4 or set(core) == {"*"}:
         return match.group(0)
     if bare in _NOT_SECRETS or bare in _FORMAT_NAMES or bare in _PROSE_VALUES:
+        return match.group(0)
+    # "malformed", "expiring", "rotated", "cargado": el sufijo dice que es un estado.
+    if bare.endswith(_STATE_SUFFIXES):
         return match.group(0)
     return f"{prefix}{MASK}{value[len(core):]}"
 

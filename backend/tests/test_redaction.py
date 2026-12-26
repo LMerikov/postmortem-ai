@@ -76,6 +76,23 @@ def test_masks_a_single_word_secret_written_in_a_sentence(line, word):
 
 
 @pytest.mark.parametrize("line", [
+    "ERROR auth: the token is malformed, rejecting request",
+    "WARN the password is being rotated by vault",
+    "the token is still valid",
+    "session token is stale",
+    "token is throttled",
+    "the token is expiring",
+    "the token is refreshing",
+    "the secret is pending",
+    "la clave es secreta",
+    "la contraseña es nueva",
+])
+def test_leaves_credential_state_words_alone(line):
+    """A word that describes the state of a credential is not its value (#90 review)."""
+    assert redact_secrets(line) == line
+
+
+@pytest.mark.parametrize("line", [
     "the token is HS256",
     "el token es HS256",
     "the response body is UTF-8",
